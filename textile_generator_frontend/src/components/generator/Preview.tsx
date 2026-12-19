@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowDownTrayIcon,
@@ -9,6 +9,10 @@ import {
 } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
 import type { GenerationStatus } from '../../types';
+import type { MockupType } from './Fabric3D';
+
+// three.js is only downloaded when the 3D view is opened
+const Fabric3D = lazy(() => import('./Fabric3D'));
 
 interface Props {
   previewUrl: string | null;
@@ -17,7 +21,6 @@ interface Props {
 }
 
 type ViewMode = 'single' | 'grid2x2' | 'grid3x3' | 'fabric3d';
-type MockupType = 'drape' | 'saree' | 'kurta' | 'cushion';
 
 export function Preview({ previewUrl, status, loading }: Props) {
   const [viewMode, setViewMode] = useState<ViewMode>('single');
@@ -145,7 +148,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
                 : 'text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-slate-700'
             }`}
           >
-            <CubeIcon className="h-3.5 w-3.5" /> 3D Fabric Simulator
+            <CubeIcon className="h-3.5 w-3.5" /> 3D View
           </button>
         </div>
       </div>
@@ -213,38 +216,14 @@ export function Preview({ previewUrl, status, loading }: Props) {
               exit={{ opacity: 0 }}
               className="w-full h-full relative flex flex-col justify-between p-4 bg-gradient-to-br from-slate-900 to-slate-950 overflow-hidden"
             >
-              {/* Simulated Draped Silk Texture */}
-              <div className="absolute inset-0 overflow-hidden">
-                <div
-                  className="w-full h-full opacity-90 transition-all duration-500 scale-110"
-                  style={{
-                    backgroundImage: `url(${currentImg})`,
-                    backgroundSize: mockupType === 'drape' ? '200px 200px' : '150px 150px',
-                    filter: 'contrast(1.05) brightness(0.95)',
-                  }}
-                />
-                {/* Photorealistic Silk Drape Shadow Overlay */}
-                <div
-                  className="absolute inset-0 pointer-events-none mix-blend-multiply opacity-60"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse at 30% 20%, rgba(255,255,255,0.4) 0%, rgba(0,0,0,0.6) 70%), linear-gradient(45deg, rgba(0,0,0,0.4) 0%, transparent 40%, rgba(255,255,255,0.3) 50%, rgba(0,0,0,0.5) 100%)',
-                  }}
-                />
-                {/* Fabric Weave Grain */}
-                <div
-                  className="absolute inset-0 pointer-events-none mix-blend-overlay opacity-30"
-                  style={{
-                    backgroundImage: 'repeating-linear-gradient(0deg, #000 0px, #fff 1px, #000 2px)',
-                    backgroundSize: '100% 4px',
-                  }}
-                />
-              </div>
+              <Suspense fallback={<div className="absolute inset-0 grid place-items-center text-xs text-slate-400">Loading 3D view...</div>}>
+                <Fabric3D imageUrl={currentImg} kind={mockupType} />
+              </Suspense>
 
               {/* Mockup switcher badge */}
               <div className="relative z-10 flex items-center justify-between">
                 <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-slate-900/80 text-white backdrop-blur-md border border-white/10">
-                  Drape preview
+                  3D preview · drag to rotate
                 </span>
                 <div className="flex gap-1 bg-slate-900/80 backdrop-blur-md p-1 rounded-xl border border-white/10">
                   {(['drape', 'saree', 'kurta', 'cushion'] as MockupType[]).map((type) => (
@@ -263,7 +242,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
               </div>
 
               <div className="relative z-10 text-[11px] text-white/80 bg-slate-900/80 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10 w-fit">
-                Visual mock-up, not a physical simulation
+                Tile repeated across the garment: any seam would show as a line
               </div>
             </motion.div>
           )}
