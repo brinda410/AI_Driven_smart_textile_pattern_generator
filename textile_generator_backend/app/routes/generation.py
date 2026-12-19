@@ -19,6 +19,7 @@ from app.models import Generation, db, utcnow
 from app.utils import textile_tools
 from app.utils.generator import TextileGenerator
 from app.utils.learning import choose_variant, learning_stats
+from app.utils.clip_score import clip_score
 from app.utils.metrics import seam_score
 
 logger = logging.getLogger(__name__)
@@ -100,6 +101,9 @@ def generate():
     if seed is not None and not 0 <= seed < 2**31:
         return jsonify({'error': 'Seed must be between 0 and 2147483647'}), 400
     steps = max(1, min(steps, current_app.config['MAX_STEPS']))
+    exact_colours = data.get('exact_colours', True)
+    if not isinstance(exact_colours, bool):
+        return jsonify({'error': 'exact_colours must be true or false'}), 400
     try:
         reference = _decode_reference(data.get('reference_image'))
     except ValueError as e:
@@ -107,7 +111,7 @@ def generate():
 
     gen = Generation(user_id=_user_id(), prompt=prompt, style=style, pattern=pattern,
                      color_1=color_1, color_2=color_2, seed=seed, steps=steps, status='processing',
-                     variant=choose_variant(style))
+                     variant=choose_variant(style), exact_colours=exact_colours)
     db.session.add(gen)
     db.session.commit()
 
@@ -126,7 +130,7 @@ def _run(app, generation_id, reference):
         try:
             image, seed, meta = get_generator().generate(
                 gen.prompt, gen.style, gen.pattern, gen.color_1, gen.color_2, gen.seed, gen.steps,
-                app.config['IMAGE_SIZE'], reference, variant=gen.variant)
+                app.config['IMAGE_SIZE'], reference, variant=gen.variant, exact_colours=bool(gen.exact_colours))
             filename = f'{uuid.uuid4().hex}.png'  # unguessable name
             image.save(Path(app.config['UPLOAD_FOLDER']) / filename, format='PNG')
             score = seam_score(image)
@@ -138,12 +142,19 @@ def _run(app, generation_id, reference):
             gen.gen_time_ms = meta['gen_time_ms']
             gen.steps = meta['steps']
             gen.seam_score = score if math.isfinite(score) else None
+            gen.size = image.width
+            _score_prompt(app, gen, image)
         except Exception:
             logger.exception('Generation %s failed', generation_id)
             gen.status = 'failed'
             gen.error_message = 'Generation failed. Please try again.'
         gen.completed_at = utcnow()
         db.session.commit()
+
+
+def _score_prompt(app, gen, image):
+    if app.config.get('CLIP_SCORE') and gen.model_used and 'procedural' not in gen.model_used:
+        gen.clip_score = clip_score(image, f'{gen.prompt}, {gen.style.replace("_", " ")} textile pattern')
 
 
 def _owned(generation_id):
@@ -282,7 +293,8 @@ def colourway(generation_id):
                        color_1=colours[0], color_2=colours[1], seed=gen.seed, steps=gen.steps,
                        image_path=filename, status='completed', completed_at=utcnow(), model_used='colourway',
                        device='cpu', gen_time_ms=int((time.perf_counter() - start) * 1000),
-                       seam_score=score if math.isfinite(score) else None, variant=gen.variant, parent_id=gen.id)
+                       seam_score=score if math.isfinite(score) else None, variant=gen.variant, parent_id=gen.id,
+                       size=out.width)
     db.session.add(child)
     db.session.commit()
     return jsonify({'generation': child.to_dict()}), 201
@@ -309,3 +321,49 @@ def export(generation_id):
     buf.seek(0)
     name = f'textile-{gen.id}-{layout}-{int(width_cm)}cm-{dpi}dpi.png'
     return send_file(buf, mimetype='image/png', as_attachment=True, download_name=name)
+
+
+@generation_bp.post('/generations/<int:generation_id>/hd')
+@jwt_required()
+@limiter.limit('6 per minute')
+def make_hd(generation_id):
+    """HD x2 version for print (runs in the background like a generation)."""
+    gen, img = _owned_image(generation_id)
+    if not gen:
+        return jsonify({'error': 'Not found'}), 404
+    if img.width >= 1024:
+        return jsonify({'error': 'This design is already HD'}), 409
+    child = Generation(user_id=gen.user_id, prompt=gen.prompt, style=gen.style, pattern=gen.pattern,
+                       color_1=gen.color_1, color_2=gen.color_2, seed=gen.seed, steps=gen.steps,
+                       status='processing', variant=gen.variant, parent_id=gen.id, exact_colours=gen.exact_colours)
+    db.session.add(child)
+    db.session.commit()
+    app = current_app._get_current_object()
+    if app.config.get('SYNC_GENERATION'):
+        _run_hd(app, child.id, img)
+        db.session.refresh(child)
+    else:
+        Thread(target=_run_hd, args=(app, child.id, img), daemon=True).start()
+    return jsonify({'generation': child.to_dict()}), 202
+
+
+def _run_hd(app, child_id, img):
+    with app.app_context():
+        child = db.session.get(Generation, child_id)
+        try:
+            big, meta = get_generator().upscale(img, child.prompt, child.style, child.pattern, child.seed, child.variant)
+            if child.exact_colours and child.color_1 and child.color_2 and 'no model' not in meta['model_used']:
+                big = textile_tools.lock_palette(big, child.color_1, child.color_2)
+            filename = f'{uuid.uuid4().hex}.png'
+            big.save(Path(app.config['UPLOAD_FOLDER']) / filename, format='PNG')
+            score = seam_score(big)
+            child.image_path, child.status, child.size = filename, 'completed', big.width
+            child.model_used, child.device, child.gen_time_ms = meta['model_used'], meta['device'], meta['gen_time_ms']
+            child.seam_score = score if math.isfinite(score) else None
+            _score_prompt(app, child, big)
+        except Exception:
+            logger.exception('HD upscale %s failed', child_id)
+            child.status = 'failed'
+            child.error_message = 'HD upscale failed. Please try again.'
+        child.completed_at = utcnow()
+        db.session.commit()

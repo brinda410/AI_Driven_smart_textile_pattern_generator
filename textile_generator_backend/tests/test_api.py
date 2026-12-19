@@ -345,3 +345,33 @@ def test_learning_endpoint_requires_login(client):
     signup_login(client)
     data = client.get('/api/learning').get_json()
     assert len(data['styles']) == 5 and 'Thompson' in data['method']
+
+
+# --- colour accuracy and HD ---------------------------------------------------------
+
+def test_palette_lock_puts_the_requested_colours_into_the_design():
+    from app.utils.textile_tools import colour_error, lock_palette
+    rng = np.random.default_rng(1)
+    blocks = (rng.random((8, 8, 1)) > 0.5) * np.array([40, 160, 90]) + 30  # a green two-tone motif grid
+    img = Image.fromarray(blocks.astype(np.uint8)).resize((128, 128), Image.Resampling.NEAREST)
+    wanted = ['#7f1d1d', '#fbbf24']
+    before, after = colour_error(img, wanted), colour_error(lock_palette(img, *wanted), wanted)
+    assert before > 30 and after < 8  # Delta-E: different colour -> same colour
+
+
+def test_generate_rejects_non_boolean_exact_colours(client):
+    signup_login(client)
+    r = client.post('/api/generate', json={'prompt': 'lotus', 'style': 'batik', 'exact_colours': 'yes'},
+                    headers=csrf(client))
+    assert r.status_code == 400
+
+
+def test_hd_doubles_resolution_and_stays_seamless(client):
+    g = _make_generation(client)
+    r = client.post(f'/api/generations/{g["id"]}/hd', headers=csrf(client))
+    assert r.status_code == 202
+    hd = wait_done(client, r.get_json()['generation']['id'])
+    assert hd['status'] == 'completed' and hd['size'] == 1024 and hd['parent_id'] == g['id']
+    assert Image.open(io.BytesIO(client.get(hd['image_url']).data)).size == (1024, 1024)
+    assert hd['seam_score'] < 1.5
+    assert client.post(f'/api/generations/{hd["id"]}/hd', headers=csrf(client)).status_code == 409

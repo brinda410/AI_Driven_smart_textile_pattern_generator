@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
-export type MockupType = 'drape' | 'saree' | 'kurta' | 'cushion';
+export type MockupType = 'drape' | 'saree' | 'kurta' | 'cushion' | 'table';
 
 interface Props {
   imageUrl: string;
@@ -370,11 +370,143 @@ function buildCushion(fabric: THREE.Material): Scene3D {
   return { object: group, repeat: [2, 2], camera: [0, 1.2, 4.8], target: [0, -0.5, 0], floorY: -1.25 };
 }
 
+// ---------- tablecloth: Verlet cloth falling onto a table ------------------------------
+
+/** A square cloth dropped onto a table and simulated with Verlet integration plus collision
+ *  against the table top: the overhang falls under gravity and the corners form the
+ *  characteristic cone-shaped folds, exactly as real fabric does. */
+function buildTable(fabric: THREE.Material): Scene3D {
+  const N = 56;
+  const size = 3.0;
+  const rest = size / N;
+  const half = 0.85; // table top half-width
+  const topY = 0;
+  const n = (N + 1) * (N + 1);
+  const pos = new Float32Array(n * 3);
+  const prev = new Float32Array(n * 3);
+  for (let j = 0; j <= N; j++) {
+    for (let i = 0; i <= N; i++) {
+      const k = j * (N + 1) + i;
+      const x = -size / 2 + i * rest;
+      const z = -size / 2 + j * rest;
+      pos.set([x, topY + 0.25, z], k * 3);
+      prev.set([x, topY + 0.25, z], k * 3);
+    }
+  }
+  const constraints: [number, number, number][] = [];
+  for (let j = 0; j <= N; j++) {
+    for (let i = 0; i <= N; i++) {
+      const k = j * (N + 1) + i;
+      if (i < N) constraints.push([k, k + 1, rest]);
+      if (j < N) constraints.push([k, k + N + 1, rest]);
+      if (i < N - 1) constraints.push([k, k + 2, rest * 2]); // bending springs keep folds soft, not crumpled
+      if (j < N - 1) constraints.push([k, k + 2 * (N + 1), rest * 2]);
+    }
+  }
+  const collide = (o: number) => {
+    const x = pos[o];
+    const z = pos[o + 2];
+    // Table top: a slightly rounded box edge
+    // Table top slab only (not an infinite column: cloth hanging below the edge must stay below)
+    if (Math.abs(x) < half && Math.abs(z) < half && pos[o + 1] < topY + 0.012 && pos[o + 1] > topY - 0.03) {
+      pos[o + 1] = topY + 0.012;
+      prev[o + 1] = pos[o + 1]; // a collision must also stop the motion, or Verlet turns it into a bounce
+      prev[o] = pos[o] - (pos[o] - prev[o]) * 0.2; // friction on the top
+      prev[o + 2] = pos[o + 2] - (pos[o + 2] - prev[o + 2]) * 0.2;
+    }
+    // Sides and apron: keep the hanging cloth outside the table
+    if (pos[o + 1] <= topY - 0.03 && pos[o + 1] > topY - 0.9) {
+      const ax = Math.abs(x);
+      const az = Math.abs(z);
+      if (ax < half + 0.012 && az < half + 0.012) {
+        if (ax > az) {
+          pos[o] = Math.sign(x) * (half + 0.012);
+          prev[o] = pos[o];
+        } else {
+          pos[o + 2] = Math.sign(z) * (half + 0.012);
+          prev[o + 2] = pos[o + 2];
+        }
+      }
+    }
+  };
+  const solve = (dt: number) => {
+    const h2 = dt * dt;
+    for (let k = 0; k < n; k++) {
+      const o = k * 3;
+      for (let a = 0; a < 3; a++) {
+        const p = pos[o + a];
+        pos[o + a] = p + (p - prev[o + a]) * 0.99 + (a === 1 ? -9.8 * h2 : 0);
+        prev[o + a] = p;
+      }
+    }
+    for (let it = 0; it < 10; it++) {
+      for (const [a, b, d] of constraints) {
+        const ao = a * 3;
+        const bo = b * 3;
+        const dx = pos[bo] - pos[ao];
+        const dy = pos[bo + 1] - pos[ao + 1];
+        const dz = pos[bo + 2] - pos[ao + 2];
+        const len = Math.hypot(dx, dy, dz) || 1e-6;
+        const diff = (0.5 * (len - d)) / len;
+        pos[ao] += dx * diff;
+        pos[ao + 1] += dy * diff;
+        pos[ao + 2] += dz * diff;
+        pos[bo] -= dx * diff;
+        pos[bo + 1] -= dy * diff;
+        pos[bo + 2] -= dz * diff;
+      }
+      for (let k = 0; k < n; k++) collide(k * 3);
+    }
+  };
+  const geo = new THREE.PlaneGeometry(size, size, N, N);
+  const attr = geo.attributes.position as THREE.BufferAttribute;
+  const sync = () => {
+    (attr.array as Float32Array).set(pos);
+    attr.needsUpdate = true;
+    geo.computeVertexNormals();
+  };
+  // Pre-roll the first moment of the drop, then let it settle live on screen (stops after ~5 s)
+  for (let s = 0; s < 60; s++) solve(1 / 120);
+  sync();
+  let simulated = 0.5;
+  const step = (_t: number, dt: number) => {
+    if (simulated > 5) return;
+    const n2 = Math.min(4, Math.max(1, Math.round(dt * 120)));
+    for (let s = 0; s < n2; s++) solve(1 / 120);
+    simulated += n2 / 120;
+    sync();
+  };
+  const group = new THREE.Group();
+  group.add(new THREE.Mesh(geo, fabric));
+  const wood = woodMaterial();
+  const top = new THREE.Mesh(new THREE.BoxGeometry(half * 2, 0.06, half * 2), wood);
+  top.position.y = topY - 0.03;
+  group.add(top);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.035, 1.3, 16), wood);
+      leg.position.set(sx * (half - 0.1), topY - 0.68, sz * (half - 0.1));
+      group.add(leg);
+    }
+  }
+  // A brass bowl on the table, for scale
+  const bowl = new THREE.Mesh(
+    new THREE.SphereGeometry(0.22, 48, 24, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
+    new THREE.MeshStandardMaterial({ color: 0xb08d57, metalness: 0.9, roughness: 0.25, side: THREE.DoubleSide }),
+  );
+  bowl.position.set(0.15, topY + 0.235, -0.1); // lower hemisphere: opening faces up
+  group.add(bowl);
+  group.position.y = 0.35;
+  castAll(group);
+  return { object: group, repeat: [3, 3], camera: [2.6, 2.2, 3.4], target: [0, -0.1, 0], floorY: -1.0, step };
+}
+
 const BUILDERS: Record<MockupType, (m: THREE.Material) => Scene3D> = {
   drape: buildDrape,
   saree: buildSaree,
   kurta: buildKurta,
   cushion: buildCushion,
+  table: buildTable,
 };
 
 /** Real-time 3D preview: the generated tile is repeat-wrapped over real geometry, lit by a

@@ -9,6 +9,7 @@ right edge during denoising and decoding, which is what makes the tile repeat
 without a visible seam. `evaluate.py` measures this with circular padding on/off.
 """
 import logging
+import os
 import threading
 import time
 from typing import Optional
@@ -60,12 +61,15 @@ def colour_name(hex_colour: Optional[str]) -> Optional[str]:
 
 
 def build_prompt(prompt, style, pattern=None, color_1=None, color_2=None, variant=None) -> str:
-    parts = [prompt, STYLE_PROMPTS.get(style, 'traditional textile'), PATTERN_PROMPTS.get(pattern or '', ''),
-             VARIANTS.get(variant or '', '')]
+    """CLIP reads at most 77 tokens and silently drops the rest, so the parts are ordered by
+    importance: the user's words, colours, technique, motif, then design direction and finish."""
     colours = [c for c in (colour_name(color_1), colour_name(color_2)) if c]
-    if colours:
-        parts.append(' and '.join(colours) + ' colour palette')
-    parts.append('flat top-down printed fabric swatch, seamless repeating textile design, sharp focus, highly detailed')
+    parts = [prompt,
+             (' and '.join(colours) + ' colours') if colours else '',
+             STYLE_PROMPTS.get(style, 'traditional textile'),
+             PATTERN_PROMPTS.get(pattern or '', ''),
+             'seamless repeating textile print, flat top-down',
+             VARIANTS.get(variant or '', '')]
     return ', '.join(p for p in parts if p)
 
 
@@ -88,6 +92,7 @@ class TextileGenerator:
         self.txt2img = None
         self.img2img = None
         self.load_error = None
+        self.lora = None
         self._lock = threading.Lock()
 
     @property
@@ -96,7 +101,8 @@ class TextileGenerator:
 
     def info(self) -> dict:
         return {'backend': self.backend, 'model_id': self.model_id if self.backend == 'diffusion' else None,
-                'model_loaded': self.loaded, 'device': self.device, 'load_error': self.load_error}
+                'model_loaded': self.loaded, 'device': self.device, 'load_error': self.load_error,
+                'lora': self.lora}
 
     def load(self):
         if self.loaded or self.backend != 'diffusion':
@@ -110,6 +116,12 @@ class TextileGenerator:
         pipe = AutoPipelineForText2Image.from_pretrained(self.model_id, torch_dtype=dtype, variant='fp16')
         pipe.to(self.device)
         pipe.set_progress_bar_config(disable=True)
+        lora_path = os.getenv('LORA_PATH')
+        if lora_path and os.path.isfile(os.path.join(lora_path, 'pytorch_lora_weights.safetensors')):
+            # Textile LoRA fine-tuned on our captioned dataset (research/train_lora.py)
+            pipe.load_lora_weights(lora_path)
+            self.lora = os.path.basename(os.path.normpath(lora_path))
+            logger.info('Loaded textile LoRA from %s', lora_path)
         n = set_seamless(pipe.unet) + set_seamless(pipe.vae)
         logger.info('Circular padding enabled on %d Conv2d layers (UNet + VAE)', n)
         self.txt2img = pipe
@@ -117,7 +129,8 @@ class TextileGenerator:
 
     def generate(self, prompt: str, style: str, pattern: Optional[str] = None, color_1: Optional[str] = None,
                  color_2: Optional[str] = None, seed: Optional[int] = None, steps: int = 1, size: int = 512,
-                 reference: Optional[Image.Image] = None, seamless: bool = True, variant: Optional[str] = None):
+                 reference: Optional[Image.Image] = None, seamless: bool = True, variant: Optional[str] = None,
+                 exact_colours: bool = False):
         """Returns (image, seed, meta). meta records what actually produced the image."""
         seed = int(np.random.randint(0, 2**31 - 1)) if seed is None else int(seed)
         start = time.perf_counter()
@@ -133,7 +146,11 @@ class TextileGenerator:
             if self.loaded:
                 image = self._diffuse(prompt, style, pattern, color_1, color_2, seed, steps, size, reference, seamless,
                                       variant)
-                model_used = self.model_id
+                model_used = self.model_id + (f' + {self.lora}' if self.lora else '')
+                if exact_colours and color_1 and color_2:
+                    from app.utils.textile_tools import lock_palette
+                    image = lock_palette(image, color_1, color_2)
+                    model_used += ' + colour lock'
             else:
                 ref_uri = None
                 if reference is not None:
@@ -163,3 +180,30 @@ class TextileGenerator:
             out = self.txt2img(prompt=full_prompt, num_inference_steps=steps, guidance_scale=0.0,
                                height=size, width=size, generator=gen)
         return out.images[0]
+
+    def upscale(self, image: Image.Image, prompt: str, style: str, pattern: Optional[str], seed: int,
+                variant: Optional[str] = None):
+        """HD x2 for print. Lanczos to 1024 px, then a light image-to-image pass of SD-Turbo with
+        circular padding still on, which redraws fine detail (threads, edges) instead of
+        leaving interpolation blur. Strength 0.3 keeps the design itself unchanged."""
+        start = time.perf_counter()
+        from app.utils.textile_tools import wrap_resize
+        big = wrap_resize(image, image.width * 2)
+        with self._lock:
+            if self.backend == 'diffusion' and not self.loaded:
+                try:
+                    self.load()
+                except Exception as e:
+                    self.load_error = f'{type(e).__name__}: {e}'[:300]
+            if self.loaded:
+                import torch
+                set_seamless(self.txt2img.unet, True)
+                set_seamless(self.txt2img.vae, True)
+                gen = torch.Generator(device='cpu').manual_seed(int(seed or 0))
+                big = self.img2img(prompt=build_prompt(prompt, style, pattern, variant=variant), image=big,
+                                   strength=0.3, num_inference_steps=4, guidance_scale=0.0, generator=gen).images[0]
+                model_used = f'{self.model_id} HD x2'
+            else:
+                model_used = 'lanczos x2 (no model)'
+        return big, {'model_used': model_used, 'device': self.device if self.loaded else 'cpu',
+                     'gen_time_ms': int((time.perf_counter() - start) * 1000)}

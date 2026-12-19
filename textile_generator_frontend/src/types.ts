@@ -31,6 +31,7 @@ export interface GenerationRequest {
   seed?: number | null;
   num_inference_steps?: number;
   reference_image?: string | null;
+  exact_colours?: boolean;
 }
 
 export interface GenerationStatus {
@@ -55,6 +56,9 @@ export interface GenerationStatus {
   variant?: string | null;
   rating?: number | null;
   parent_id?: number | null;
+  exact_colours?: boolean | null;
+  size?: number | null;
+  clip_score?: number | null;
 }
 
 export interface User {

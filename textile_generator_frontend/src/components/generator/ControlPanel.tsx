@@ -34,6 +34,8 @@ interface Props {
   disableGenerate?: boolean;
   stylesLoaded: boolean;
   onStarter: (s: Starter) => void;
+  exactColours: boolean;
+  onExactColours: (v: boolean) => void;
 }
 
 export function ControlPanel(props: Props) {
@@ -61,6 +63,8 @@ export function ControlPanel(props: Props) {
     stylesLoaded,
     promptRef,
     onStarter,
+    exactColours,
+    onExactColours,
   } = props;
 
   return (
@@ -125,6 +129,20 @@ export function ControlPanel(props: Props) {
         onPrimaryChange={onPrimary}
         onSecondaryChange={onSecondary}
       />
+      <label className="flex items-start gap-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white/70 dark:bg-slate-800/60 p-3 cursor-pointer">
+        <input
+          type="checkbox"
+          checked={exactColours}
+          onChange={(e) => onExactColours(e.target.checked)}
+          className="mt-0.5 h-4 w-4 rounded text-primary-600 focus:ring-primary-500"
+        />
+        <span>
+          <span className="block text-sm font-semibold text-slate-700 dark:text-slate-200">Exact colour lock</span>
+          <span className="block text-[11px] text-slate-500 dark:text-slate-400">
+            Re-inks the AI design with exactly these colours (the model alone only approximates them).
+          </span>
+        </span>
+      </label>
 
       {/* 5. Advanced Options */}
       <AdvancedOptions

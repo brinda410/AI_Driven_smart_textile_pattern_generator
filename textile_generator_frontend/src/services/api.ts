@@ -77,3 +77,6 @@ export async function getLearning(): Promise<LearningStyle[]> {
 }
 export const exportUrl = (id: number, layout: RepeatLayout, widthCm: number, dpi: number) =>
   `/api/generations/${id}/export?layout=${layout}&width_cm=${widthCm}&dpi=${dpi}`;
+export async function makeHd(id: number): Promise<GenerationStatus> {
+  return (await api.post(`/api/generations/${id}/hd`)).data.generation;
+}

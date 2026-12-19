@@ -15,7 +15,7 @@ import { useAuth } from './context/AuthContext';
 import type { PatternId, StyleId } from './types';
 
 function Studio() {
-  const { styles, loading, previewUrl, status, generate, show } = useGenerator();
+  const { styles, loading, previewUrl, status, generate, show, track } = useGenerator();
 
   const [prompt, setPrompt] = useState('intricate geometric floral pattern');
   const [style, setStyle] = useState<StyleId>('bandhani');
@@ -25,6 +25,7 @@ function Studio() {
   const [steps, setSteps] = useState(1);
   const [seed, setSeed] = useState<number | null>(null);
   const [referenceImage, setReferenceImage] = useState<string | null>(null);
+  const [exactColours, setExactColours] = useState(true);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
 
   const patterns = styles.find((s) => s.id === style)?.patterns ?? [];
@@ -55,6 +56,7 @@ function Studio() {
       seed,
       num_inference_steps: steps,
       reference_image: referenceImage,
+      exact_colours: exactColours,
     });
   };
 
@@ -110,10 +112,12 @@ function Studio() {
                 disableGenerate={!canGenerate}
                 stylesLoaded={styles.length > 0}
                 onStarter={onStarter}
+                exactColours={exactColours}
+                onExactColours={setExactColours}
               />
               <div className="space-y-6">
                 <Preview previewUrl={previewUrl} status={status} loading={loading} />
-                {status?.status === 'completed' && <ProductionTools generation={status} onShow={show} />}
+                {status?.status === 'completed' && <ProductionTools generation={status} onShow={show} onTrack={track} />}
               </div>
             </div>
             <HistoryPanel

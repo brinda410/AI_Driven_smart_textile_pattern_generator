@@ -8,13 +8,14 @@ import {
   PrinterIcon,
   SwatchIcon,
 } from '@heroicons/react/24/outline';
-import { exportUrl, getLearning, getPalette, makeColourway, rateGeneration } from '../../services/api';
+import { exportUrl, getLearning, getPalette, makeColourway, makeHd, rateGeneration } from '../../services/api';
 import { PALETTES } from '../../data/presets';
 import type { GenerationStatus, LearningStyle, PaletteColour, RepeatLayout } from '../../types';
 
 interface Props {
   generation: GenerationStatus;
   onShow: (g: GenerationStatus) => void;
+  onTrack: (g: GenerationStatus) => void;
 }
 
 const LAYOUTS: { id: RepeatLayout; name: string; hint: string }[] = [
@@ -28,7 +29,7 @@ const MAX_PX = 6000;
 const section = 'rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-4 space-y-3';
 const heading = 'flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100';
 
-export function ProductionTools({ generation, onShow }: Props) {
+export function ProductionTools({ generation, onShow, onTrack }: Props) {
   const [colours, setColours] = useState<PaletteColour[] | null>(null);
   const [screens, setScreens] = useState(0);
   const [learning, setLearning] = useState<LearningStyle | null>(null);
@@ -76,7 +77,22 @@ export function ProductionTools({ generation, onShow }: Props) {
     }
   };
 
+  const hd = async () => {
+    setBusy('hd');
+    try {
+      onTrack(await makeHd(id));
+      toast('Making the HD version: about a minute on CPU');
+    } catch {
+      toast.error('HD upscale failed');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const px = Math.round((widthCm / 2.54) * dpi);
+  const repeatPx = Math.round((16 / 2.54) * dpi);
+  const source = generation.size ?? 512;
+  const stretch = repeatPx / source;
   const best = learning?.variants[0];
 
   return (
@@ -210,9 +226,24 @@ export function ProductionTools({ generation, onShow }: Props) {
 
       {/* Print-ready export */}
       <div className={section}>
-        <p className={heading}>
-          <PrinterIcon className="h-4 w-4 text-primary-500" /> Print-ready repeat
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <p className={heading}>
+            <PrinterIcon className="h-4 w-4 text-primary-500" /> Print-ready repeat
+          </p>
+          {source < 1024 ? (
+            <button
+              type="button"
+              onClick={hd}
+              disabled={busy !== null}
+              className="text-[11px] font-bold px-3 py-1.5 rounded-xl bg-gradient-to-r from-primary-500 to-accent-500 text-white disabled:opacity-60"
+              title="Redraws the tile at 1024 px with the model, keeping it seamless"
+            >
+              {busy === 'hd' ? 'Starting…' : 'Make HD ×2'}
+            </button>
+          ) : (
+            <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600">HD {source}px</span>
+          )}
+        </div>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {LAYOUTS.map((l) => (
             <button
@@ -254,7 +285,7 @@ export function ProductionTools({ generation, onShow }: Props) {
         <p className="text-[11px] text-slate-500">
           {px > MAX_PX
             ? `Too large (limit ${MAX_PX}px). Lower the width or DPI.`
-            : `16 cm design repeat, ${widthCm}×${widthCm} cm panel at ${dpi} DPI, DPI embedded for the printer's RIP.`}
+            : `16 cm design repeat (${repeatPx}px from a ${source}px tile${stretch > 1.05 ? `, ${stretch.toFixed(1)}× enlarged${stretch > 1.5 ? ': make HD first for sharp print' : ''}` : ', no enlargement'}), ${widthCm}×${widthCm} cm panel at ${dpi} DPI, DPI embedded for the printer's RIP.`}
         </p>
       </div>
     </div>

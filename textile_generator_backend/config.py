@@ -49,6 +49,7 @@ class Config:
     MODEL_ID = os.getenv('MODEL_ID', 'stabilityai/sd-turbo')
     GENERATOR_BACKEND = os.getenv('GENERATOR_BACKEND', 'diffusion')  # diffusion | procedural
     IMAGE_SIZE = 512
+    CLIP_SCORE = os.getenv('CLIP_SCORE', 'true') == 'true'  # score prompt match with CLIP ViT-B/32
     MAX_STEPS = 4
 
     SUPPORTED_STYLES = [
@@ -105,6 +106,7 @@ class TestingConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
     GENERATOR_BACKEND = 'procedural'
     RATELIMIT_ENABLED = True
+    CLIP_SCORE = False
     SYNC_GENERATION = True  # in-memory SQLite cannot be shared safely with a worker thread
 
 

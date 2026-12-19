@@ -58,7 +58,10 @@ class Generation(db.Model):
     seam_score = db.Column(db.Float, nullable=True)
     variant = db.Column(db.String(30), nullable=True)  # design direction chosen by the bandit
     rating = db.Column(db.Integer, nullable=True)  # 1 = liked, -1 = disliked
-    parent_id = db.Column(db.Integer, nullable=True)  # set on colourways
+    parent_id = db.Column(db.Integer, nullable=True)  # set on colourways and HD versions
+    exact_colours = db.Column(db.Boolean, default=True, nullable=True)
+    size = db.Column(db.Integer, nullable=True)  # width in px of the stored image
+    clip_score = db.Column(db.Float, nullable=True)  # prompt match, judged by an independent CLIP
 
     def to_dict(self):
         return {
@@ -82,6 +85,9 @@ class Generation(db.Model):
             'variant': self.variant,
             'rating': self.rating,
             'parent_id': self.parent_id,
+            'exact_colours': self.exact_colours,
+            'size': self.size,
+            'clip_score': self.clip_score,
         }
 
 

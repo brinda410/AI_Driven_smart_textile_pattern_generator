@@ -68,6 +68,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
       device: status.device,
       generation_time_ms: status.gen_time_ms,
       seam_score: status.seam_score,
+      clip_score: status.clip_score,
       repeat: 'full drop, 512 x 512 px tile',
       colours: { primary: status.color_1, secondary: status.color_2 },
       exported_at: new Date().toISOString(),
@@ -262,7 +263,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
                   3D preview · drag to rotate
                 </span>
                 <div className="flex gap-1 bg-slate-900/80 backdrop-blur-md p-1 rounded-xl border border-white/10">
-                  {(['drape', 'saree', 'kurta', 'cushion'] as MockupType[]).map((type) => (
+                  {(['drape', 'saree', 'kurta', 'cushion', 'table'] as MockupType[]).map((type) => (
                     <button
                       key={type}
                       type="button"
@@ -308,7 +309,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 text-[11px] border-t border-slate-200 dark:border-slate-700/60 text-slate-600 dark:text-slate-400">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] border-t border-slate-200 dark:border-slate-700/60 text-slate-600 dark:text-slate-400">
           <div>
             <span className="text-slate-400 block text-[10px]">Model</span>
             <span className="font-mono font-semibold text-slate-700 dark:text-slate-300 break-all">{isResult ? status?.model_used : '—'}</span>
@@ -317,6 +318,12 @@ export function Preview({ previewUrl, status, loading }: Props) {
             <span className="text-slate-400 block text-[10px]">Seed</span>
             <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
               {isResult ? status?.seed : '—'}
+            </span>
+          </div>
+          <div title="Prompt match judged by an independent CLIP ViT-B/32 model. ~30+ is a good match.">
+            <span className="text-slate-400 block text-[10px]">CLIP prompt match</span>
+            <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
+              {isResult && status?.clip_score != null ? status.clip_score.toFixed(1) : '—'}
             </span>
           </div>
           <div>
