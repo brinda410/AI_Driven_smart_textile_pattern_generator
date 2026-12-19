@@ -43,6 +43,14 @@ def create_app(config_name=None):
     if not app.config.get('SECRET_KEY') or not app.config.get('JWT_SECRET_KEY'):
         raise RuntimeError('SECRET_KEY and JWT_SECRET_KEY must be set (see .env.example)')
 
+    # Behind a hosting proxy (Render, Hugging Face Spaces) every request arrives from the proxy's IP,
+    # so per-IP rate limits would be shared by all visitors. TRUSTED_PROXIES=<hops> trusts exactly
+    # that many X-Forwarded-For entries; the default 0 trusts none, so clients cannot spoof their IP.
+    hops = int(os.getenv('TRUSTED_PROXIES', '0'))
+    if hops > 0:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=hops, x_proto=hops)
+
     CORS(app, origins=app.config['CORS_ORIGINS'], supports_credentials=True)
     db.init_app(app)
     limiter.init_app(app)

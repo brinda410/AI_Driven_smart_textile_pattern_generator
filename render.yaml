@@ -1,0 +1,23 @@
+# Render Blueprint: one Docker web service (React build + Flask API on one origin).
+# Free plan = 512 MB RAM, too small for SD-Turbo (~4 GB), so it runs the labelled
+# non-ML procedural renderer. For the full AI model pick a plan with >= 4 GB RAM
+# (Render "Pro") and set GENERATOR_BACKEND=diffusion and CLIP_SCORE=true.
+services:
+  - type: web
+    name: smart-textile
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: TRUSTED_PROXIES  # per-visitor rate limits behind Render's proxy
+        value: "1"
+      - key: GENERATOR_BACKEND
+        value: procedural
+      - key: CLIP_SCORE
+        value: "false"

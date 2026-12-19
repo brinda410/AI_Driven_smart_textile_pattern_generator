@@ -1,56 +1,230 @@
+<div align="center">
+
 # Smart Textile · AI Pattern Studio
 
-Generate **seamless, tileable Indian textile patterns** (Bandhani, Batik, Ikat, Block Print, Paisley) from a text prompt, two colours and an optional reference image. A distilled diffusion model runs **locally** and makes the tile repeat without a visible seam. Every result is **measured** for that.
+**Seamless, print-ready textile design with generative AI, from a text prompt to a mill-ready repeat file.**
+
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.16-EE4C2C?logo=pytorch&logoColor=white)
+![Diffusers](https://img.shields.io/badge/Diffusers-SD--Turbo-FFD21E?logo=huggingface&logoColor=black)
+![Flask](https://img.shields.io/badge/Flask-3.1-000000?logo=flask&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![three.js](https://img.shields.io/badge/three.js-3D-000000?logo=threedotjs&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-68%20passing-2ea44f)
+![Vulnerabilities](https://img.shields.io/badge/known%20vulnerabilities-0-2ea44f)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
+![Studio](docs/images/studio.jpg)
+
+</div>
+
+Smart Textile generates **seamless, tileable Indian textile patterns** (Bandhani, Batik, Ikat, Block Print, Paisley) from a prompt, two colours and an optional reference image. A distilled diffusion model runs **locally**, and every convolution in it wraps around the canvas, so the tile repeats without a visible seam. It then takes the design through the steps a textile mill needs: colour separation, colourways, half-drop repeats, print files at a chosen DPI, and a 3D preview of the fabric on a saree, curtain or table.
+
+Every quality claim below is **measured**, with the scripts and raw data in the repository.
+
+## Results at a glance
+
+| What | Result | How it was measured |
+|---|---|---|
+| **Seam artefacts** | **2.94 → 1.03** seam score (−65%). Our method wins **20/20** paired runs, **p < 0.00001**. | Same prompt and seed with and without circular padding ([`evaluate.py`](textile_generator_backend/evaluate.py), [results](textile_generator_backend/eval/results.md)) |
+| **Colour accuracy** | CIE ΔE **19.9 → 8.4** (−58%), better in **10/10** designs | Distance from the buyer's requested colours to the design's inks ([quality](textile_generator_backend/eval/quality.md)) |
+| **Prompt fidelity** | CLIP score **32.9** seamless vs **32.0** baseline. Seamless costs nothing. | Independent CLIP ViT-B/32 judge |
+| **Latency** | **~21 s** per design on a laptop CPU, well under 1 s on a GPU | 1-step SD-Turbo, 512×512, float32 |
+| **Quality gates** | **68** automated tests (52 backend + 16 frontend), **0** known vulnerabilities | pytest, Vitest, `pip-audit`, `npm audit` |
+
+## Demo
+
+| Seamless 3×3 repeat | Saree on a dress form | Physics tablecloth |
+|---|---|---|
+| ![repeat](docs/images/repeat.jpg) | ![saree](docs/images/3d_saree.jpg) | ![table](docs/images/3d_table.jpg) |
+
+| From design to mill: rating, colour separation, colourways, print export, HD |
+|---|
+| ![production tools](docs/images/production.jpg) |
+
+**Why it matters.** Below, the same prompt and seed are repeated 2×2. Ordinary zero padding leaves a visible grid; circular padding gives a continuous fabric.
 
 ![tiling comparison](textile_generator_backend/eval/tiling_comparison.jpg)
 
-## How it works
+## Architecture
 
+### System overview
+
+```mermaid
+flowchart LR
+    subgraph Client["Browser · React 18 + TypeScript"]
+        UI["Studio · History<br/>Production tools"]
+        T3D["three.js 3D preview<br/>(lazy-loaded)"]
+    end
+
+    subgraph API["Flask 3 API · Waitress"]
+        AUTH["Auth<br/>JWT cookie · CSRF<br/>lockout · rate limits"]
+        GEN["Generation routes<br/>validation · ownership"]
+        JOB["Background job<br/>one model lock"]
+        TOOLS["Textile tools<br/>separation · colourways<br/>repeat export"]
+        BANDIT["Thompson-sampling<br/>bandit"]
+    end
+
+    subgraph ML["ML core · PyTorch + diffusers"]
+        SD["SD-Turbo<br/>circular padding<br/>(UNet + VAE)"]
+        LOCK["Exact-colour lock"]
+        HD["HD ×2 upscaler"]
+        SCORE["Seam score<br/>CLIP judge"]
+    end
+
+    subgraph Store["Storage"]
+        DB[("SQLite<br/>users · generations<br/>token blocklist")]
+        FILES[("uploads/<br/>PNG, UUID names")]
+        HF[("Hugging Face<br/>model cache")]
+    end
+
+    UI -- "same origin, HTTPS<br/>httpOnly cookie" --> AUTH
+    UI --> GEN
+    UI --> TOOLS
+    GEN --> BANDIT
+    GEN --> JOB
+    JOB --> SD --> LOCK --> SCORE
+    GEN --> HD
+    SD -.weights.- HF
+    JOB --> DB
+    JOB --> FILES
+    TOOLS --> FILES
+    T3D -. texture .- FILES
 ```
-React + Vite (login, studio, history) ──same origin──▶ Flask API (JWT cookie auth, SQLite)
-                                                         │
-                                       background thread │ prompt builder (style + pattern + colour words)
-                                                         ▼
-                                  Stable Diffusion Turbo (diffusers, 1-4 steps, 512×512)
-                                  └─ every Conv2d in UNet + VAE switched to circular padding
-                                                         │
-                                         seam score + time + model recorded per image
+
+### Lifecycle of one design
+
+Generation takes 20 to 50 seconds on a CPU, longer than most proxy timeouts. So `POST /generate` returns `202 Accepted` at once and the client polls for the result.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as Designer
+    participant S as React SPA
+    participant A as Flask API
+    participant B as Bandit
+    participant W as Worker thread
+    participant M as SD-Turbo
+    participant D as SQLite + files
+
+    U->>S: prompt, style, colours, Generate
+    S->>A: POST /api/generate (cookie + CSRF header)
+    A->>A: validate input, rate limit
+    A->>B: choose design direction for this style
+    B-->>A: e.g. "heritage" (Thompson sample)
+    A->>D: insert Generation(status=processing)
+    A->>W: start job
+    A-->>S: 202 {id}
+    loop every 2 s
+        S->>A: GET /api/status/{id}
+        A-->>S: processing
+    end
+    W->>M: prompt (≤ 77 tokens), seed, 1 step, circular padding
+    M-->>W: 512×512 tile
+    W->>W: exact-colour lock, seam score, CLIP score
+    W->>D: save PNG, status=completed + metrics
+    S->>A: GET /api/status/{id}
+    A-->>S: completed, image URL, seam, CLIP, time
+    U->>S: 👍 / 👎
+    S->>A: POST /api/generations/{id}/rating
+    A->>B: posterior Beta(1+likes, 1+dislikes) updated
 ```
 
-**Why circular padding makes tiles seamless.** A convolution with zero padding sees black beyond the canvas edge, so the left and right edges are generated independently, and a seam shows when the tile repeats. With `padding_mode='circular'` the canvas is treated as a torus: the right edge's neighbourhood *is* the left edge, during both denoising (UNet) and decoding (VAE). See `set_seamless()` in [`generator.py`](textile_generator_backend/app/utils/generator.py).
+### ML pipeline
 
-**Seam score** ([`metrics.py`](textile_generator_backend/app/utils/metrics.py)) = mean pixel jump across the wrap-around edge ÷ mean jump between ordinary neighbouring pixels. A score of 1.0 means the seam is statistically invisible, and above roughly 1.5 a line shows when the tile repeats.
+```mermaid
+flowchart LR
+    P["Prompt + style + motif<br/>+ colours + direction"] --> PB["Prompt builder<br/>ordered for CLIP's<br/>77-token limit"]
+    PB --> TE["CLIP text encoder"]
+    TE --> UNET["UNet · 1 denoising step<br/>circular padding"]
+    N["Seeded noise"] --> UNET
+    UNET --> VAE["VAE decoder<br/>circular padding"]
+    VAE --> T["512×512 seamless tile"]
+    T --> CL["Exact-colour lock<br/>ink mapping in Lab space"]
+    CL --> Q["Seam score + CLIP score"]
+    CL -. on request .-> UP["HD ×2: wrap-padded Lanczos<br/>+ img2img strength 0.3"]
+    LORA["Textile LoRA<br/>(optional, LORA_PATH)"] -.-> UNET
+```
 
-**Reference image.** With a reference image, the same pipeline runs image-to-image (strength 0.6), so the output keeps the reference's palette and layout and stays seamless.
+### Data model
 
-## Colour accuracy, HD and prompt match
+```mermaid
+erDiagram
+    USERS ||--o{ GENERATIONS : owns
+    GENERATIONS ||--o{ GENERATIONS : "colourway / HD of (parent_id)"
+    USERS {
+        int id PK
+        string username UK
+        string email UK
+        string password_hash "scrypt"
+        int failed_logins
+        datetime locked_until
+    }
+    GENERATIONS {
+        int id PK
+        int user_id FK
+        text prompt
+        string style
+        string color_1
+        string color_2
+        int seed
+        string status "processing | completed | failed"
+        string model_used "what really produced the image"
+        float seam_score
+        float clip_score
+        int gen_time_ms
+        string variant "bandit's design direction"
+        int rating "1 | -1"
+        int parent_id
+        int size
+    }
+    TOKEN_BLOCKLIST {
+        int id PK
+        string jti UK "revoked on logout"
+    }
+```
 
-- **Exact-colour lock.** A diffusion model only reads colour *words*, so "#3b0764" comes out as some navy. With the lock on (default), the design is re-inked after generation with exactly the buyer's colours. Each ink keeps its shading, and a two-ink design stays two-ink. Accuracy is measured as CIE ΔE in [`eval/quality.md`](textile_generator_backend/eval/quality.md).
-- **HD ×2 for print.** The tile is enlarged to 1024 px with *wrap-around* padding, so resizing can't create a seam. SD-Turbo then redraws fine detail in a light image-to-image pass (strength 0.3), with circular padding still on. Without it, a 16 cm repeat at 150 DPI stretches a 512 px tile 1.85×, and the export panel shows that warning.
-- **CLIP prompt match.** Every AI result is scored by an *independent* judge, OpenAI CLIP ViT-B/32, not the encoder that conditioned the generator: `100 × cos(image, text)`, the CLIPScore of Hessel et al. 2021.
-- **Prompt budget.** CLIP reads only 77 tokens and silently drops the rest, so prompt parts are ordered by importance: the user's words, then colours, technique, motif, then design direction.
+## Key design decisions
 
-## Learning from feedback
-
-Every generation is made with one of five **design directions** (heritage, luxury, contemporary, botanical, dense), each a set of aesthetic prompt modifiers. Users rate results 👍 / 👎. For each (style, direction) the ratings form a Beta posterior `Beta(1 + likes, 1 + dislikes)`, and the direction for the next design is chosen by **Thompson sampling**: draw one sample from each posterior and take the highest. Directions people like get chosen more and more often, while rarely tried ones still get explored. No retraining of the diffusion model is needed, and what has been learned is shown live in the studio and at `GET /api/learning`. See [`learning.py`](textile_generator_backend/app/utils/learning.py). A test simulates users who prefer one direction and checks that the bandit picks it in more than 90% of draws.
-
-## From design to mill
-
-These are the steps a textile unit takes after a design is approved, built into the studio ([`textile_tools.py`](textile_generator_backend/app/utils/textile_tools.py)):
-
-| Tool | What it does | Why it matters |
+| Decision | Alternatives considered | Why this one |
 |---|---|---|
-| **Colour separation** | k-means finds the dominant inks and their coverage, merging shades a printer could not tell apart. | Each ink is one screen in screen or rotary printing, so this gives the screen count and print cost. |
-| **Colourways** | Re-colours a design into any of 12 curated palettes. Inks are mapped by lightness with soft assignment, so shading and anti-aliased edges survive. | Mills sell one design in several colourways. |
-| **Print-ready repeat** | Exports block, half-drop, half-brick or mirror repeat at a chosen width (cm) and DPI, with the DPI embedded. | Ready for a digital textile printer's RIP. Half-drop hides grid lines on large panels. |
-| **Seam check** | Shifts the tile by half so its edges meet in the centre (a designer's "offset" check), next to the measured seam score. | A seam on fabric means a rejected print run. |
-| **3D preview** | three.js, with physics where cloth moves freely: a Verlet-simulated curtain swaying on a rod, and a tablecloth dropped onto a table that settles into corner folds (cloth-to-table collision). Also a saree with pleats and a body-hugging pallu with zari borders, a kurta and a cushion on a dress form. Studio lighting, soft shadows, woven-thread bump map. | Lets the buyer see the print on the product before sampling. |
+| **SD-Turbo, 1 step** | SDXL or SD 1.5 at 25 to 50 steps | Runs on a laptop CPU in about 20 s, so no GPU is needed to demo or use it. 512 px tiles are enough for repeats, and HD ×2 covers large prints. |
+| **Circular padding in every `Conv2d` (UNet + VAE)** | Blending seams afterwards, inpainting the edges, mirror tiling | It fixes the cause, not the symptom. The network sees the canvas as a torus, so edges are generated as neighbours. No extra compute, no mirror symmetry, and the effect is measured (−65%). |
+| **Exact-colour lock as a post-process** | Colour words in the prompt only; ControlNet | Diffusion models only understand colour *words*. Re-inking in Lab space hits the buyer's exact colours (ΔE 19.9 → 8.4), keeps the shading, and is deterministic. |
+| **Thompson sampling over prompt directions** | Fine-tuning on ratings; RLHF | It learns from a handful of 👍/👎 with no GPU and no retraining, balances exploring and exploiting, and shows what it has learned at `GET /api/learning`. |
+| **Async job + polling** | Synchronous request; WebSockets | CPU generation is longer than typical proxy timeouts. Polling is simple and stateless. A model lock runs one generation at a time, so memory use stays bounded. |
+| **JWT in an `httpOnly`, `SameSite=Strict` cookie + CSRF token** | Bearer token in `localStorage` | Injected JavaScript (XSS) can't read the token, and the double-submit CSRF token blocks cross-site requests. |
+| **One origin: Flask serves the React build** | Separate frontend and API hosts | No CORS in production, strict cookies work, and it's one container to deploy. |
+| **SQLite + SQLAlchemy** | PostgreSQL | No setup for a single node. Moving to Postgres only means changing `DATABASE_URL`. |
+| **Independent CLIP judge** | Scoring with the generator's own text encoder | SD-Turbo uses OpenCLIP ViT-H. Judging with OpenAI CLIP ViT-B/32 means the model isn't grading its own work. |
 
-**Design starters** set a complete brief (prompt, technique, motif, palette) for a real product: bridal saree, summer kurta, festive dupatta, home cushion, resort scarf, menswear shirt, upholstery, kids wear. Palettes come in two groups: heritage dye families and current market colour stories.
+## Features
+
+### Generation
+- **Five techniques** with motif sub-types, **12 curated palettes** in heritage and market groups, and **8 design starters** that set a complete product brief (bridal saree, summer kurta, festive dupatta, home cushion, resort scarf, menswear shirt, upholstery, kids wear).
+- **Reference image** mode: image-to-image at strength 0.6, still seamless.
+- **Variety by design.** Random seeds plus five design directions (heritage, luxury, contemporary, botanical, dense), so repeated prompts don't give the same image.
+
+### Learning from feedback
+Each (style, direction) pair keeps a Beta posterior over 👍/👎 ratings. The next design's direction is chosen by **Thompson sampling**: draw one sample from each posterior and take the highest. Directions people like get chosen more and more often, while rarely tried ones are still explored. A test simulates users who prefer one direction and checks the bandit picks it in more than 90% of draws ([`learning.py`](textile_generator_backend/app/utils/learning.py)).
+
+### From design to mill ([`textile_tools.py`](textile_generator_backend/app/utils/textile_tools.py))
+
+| Tool | What it does | Why a mill needs it |
+|---|---|---|
+| **Colour separation** | k-means finds the inks and their coverage, merging shades a printer can't tell apart. | One ink is one screen, so this gives the screen count and print cost. |
+| **Colourways** | Re-colours a design into any palette. Inks are mapped by lightness with soft assignment, so shading and edges survive. | Mills sell one design in several colourways. |
+| **Print-ready repeat** | Block, half-drop, half-brick or mirror repeat at a width in cm and 72, 150 or 300 DPI, with the DPI embedded in the file. | Goes straight to a digital textile printer. Half-drop hides grid lines on large panels. |
+| **HD ×2** | Resizes with wrap-around padding (so resizing can't add a seam), then SD-Turbo redraws fine detail at 1024 px. | A 16 cm repeat at 150 DPI needs 945 px. |
+| **Seam check** | Offsets the tile by half so its edges meet in the middle, next to the measured seam score. | A seam on fabric means a rejected print run. |
+| **3D preview** | three.js with physics: a Verlet cloth curtain on a rod, and a tablecloth dropped onto a table with collision. Also a saree with pleats and a zari-bordered pallu, a kurta and a cushion. Soft shadows and a woven-thread bump map. | The buyer sees the print on the product before sampling. |
 
 ## Evaluation
 
-`python evaluate.py --seeds 4` generates every style with the same prompt and seed twice, once with zero padding (baseline) and once with circular padding (ours), and measures the seam score of each. Measured on SD-Turbo, 1 step, 512×512, laptop CPU ([raw CSV](textile_generator_backend/eval/results.csv)):
+All numbers come from `python evaluate.py` on a laptop CPU (SD-Turbo, 1 step, 512×512). The raw CSVs are committed next to the reports.
+
+**Seam score** ([`metrics.py`](textile_generator_backend/app/utils/metrics.py)) = mean pixel jump across the wrap-around edge ÷ mean jump between neighbouring pixels inside the tile. 1.0 means the seam is statistically invisible; above about 1.5 a line shows when the tile repeats.
 
 | Style | Zero padding (baseline) | Circular padding (ours) | Reduction |
 |---|---|---|---|
@@ -61,34 +235,50 @@ These are the steps a textile unit takes after a design is approved, built into 
 | Paisley | 2.22 ± 0.41 | 0.98 ± 0.10 | 56% |
 | **All (20 pairs)** | **2.94 ± 0.89** | **1.03 ± 0.10** | **65%** |
 
-- Circular padding gave the lower seam score in **20 of 20** paired runs.
-- A paired sign-flip permutation test gives **p < 0.00001**. With all 20 pairs favouring it, the exact one-sided value is 2⁻²⁰ ≈ 1×10⁻⁶.
-- Our tiles score about 1.0, so the repeat edge is statistically as smooth as the inside of the image.
-- Mean time is 21.3 s per image on a laptop CPU.
+Circular padding won all 20 paired runs. A paired sign-flip permutation test gives p < 0.00001; with all 20 pairs favouring it, the exact one-sided value is 2⁻²⁰ ≈ 1 × 10⁻⁶.
 
-`python evaluate.py --quality --seeds 2` answers two more questions on 10 designs (one curated palette per style; [`eval/quality.md`](textile_generator_backend/eval/quality.md), [raw CSV](textile_generator_backend/eval/quality.csv)):
+`python evaluate.py --quality --seeds 2`, on 10 designs with one curated palette per style:
 
 | Question | Measure | Result |
 |---|---|---|
-| Does the design come out in the buyer's colours? | CIE ΔE to the requested colours (lower is better) | Model alone **19.9 ± 4.9** → with exact-colour lock **8.4 ± 2.7**. That's 58% lower, and better in 10/10 designs. |
-| Does seamless tiling hurt prompt fidelity? | CLIP score from an independent ViT-B/32 judge (higher is better) | Zero padding **32.0 ± 2.8**, circular padding **32.9 ± 1.8**, circular + lock **32.5 ± 1.9**. No loss. |
+| Does the design come out in the buyer's colours? | CIE ΔE to the requested colours (lower is better) | Model alone **19.9 ± 4.9** → with exact-colour lock **8.4 ± 2.7**, better in 10/10 |
+| Does seamless tiling hurt prompt fidelity? | CLIP score (higher is better) | Zero padding **32.0 ± 2.8**, circular **32.9 ± 1.8**, circular + lock **32.5 ± 1.9** |
 
 ## Security (OWASP Top 10)
 
 | Risk | What is done |
 |---|---|
-| A01 Broken access control | Every generation, image, status and history route requires login and checks ownership (no IDOR). Image names are random UUIDs. |
-| A02 Cryptographic failures | Passwords hashed with scrypt. JWT in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` in production), never in `localStorage`. Secrets come from the environment and are never committed. |
-| A03 Injection | All input validated: hex colours, style/pattern allow-lists, prompt length, integer seed range. SQLAlchemy is parameterised. Reference images are decoded and re-encoded, never used as file paths. |
-| A04 Insecure design | Request size cap, image type/size/pixel-count limits (decompression-bomb guard), one generation at a time. |
-| A05 Misconfiguration | CORS restricted to the frontend origin. CSP, `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy and Permissions-Policy headers set. Generic error messages with no stack traces. Debug server off (Waitress). |
-| A06 Vulnerable components | Pinned versions. `pip-audit` and `npm audit` both report **0 known vulnerabilities**. |
-| A07 Auth failures | Password policy (8+ chars, mixed case, digit, not the username). Lockout after 5 failures for 15 minutes. Rate limits (10 logins/min, 10 sign-ups/hour). Identical errors and timing for wrong user vs wrong password. Logout revokes the token server-side. CSRF double-submit token on every state-changing request. |
-| A08 Integrity | Frontend and API served from one origin. SD-Turbo weights loaded as `safetensors`. The CLIP judge ships only as `pytorch_model.bin`, loaded by transformers with PyTorch's `weights_only` loader, which cannot execute code. |
-| A09 Logging | `audit` logger records sign-up, login success/failure, lockout and logout, with IP. |
-| A10 SSRF | The server makes no outbound requests based on user input. The old third-party image API call was removed. |
+| A01 Broken access control | Every generation, image and history route requires login and checks ownership (no IDOR). Image names are random UUIDs. |
+| A02 Cryptographic failures | Passwords hashed with scrypt. JWT in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` in production), never in `localStorage`. Secrets come from the environment. |
+| A03 Injection | Allow-lists for styles and patterns, hex colour checks, length and range limits. SQLAlchemy is parameterised. Uploaded images are decoded and re-encoded, never used as paths. |
+| A04 Insecure design | Request size cap, image type, size and pixel-count limits (decompression-bomb guard), one generation at a time. |
+| A05 Misconfiguration | CORS restricted to the frontend origin. CSP, `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy and Permissions-Policy. Generic errors with no stack traces. Production WSGI server. |
+| A06 Vulnerable components | Pinned versions. `pip-audit` and `npm audit` report 0 known vulnerabilities. |
+| A07 Auth failures | Password policy. Lockout after 5 failures for 15 minutes. Rate limits per client IP, with opt-in `TRUSTED_PROXIES` so limits stay per visitor behind a hosting proxy without letting clients spoof their IP. Identical responses for unknown user and wrong password. Logout revokes the token server-side. CSRF double-submit token. |
+| A08 Integrity | One origin for UI and API. SD-Turbo weights loaded as `safetensors`. The CLIP judge is loaded with PyTorch's `weights_only` loader, which cannot run code. |
+| A09 Logging | An `audit` logger records sign-up, login success and failure, lockout and logout, with IP. |
+| A10 SSRF | The server makes no outbound requests based on user input. |
 
-## Run it
+## API
+
+All routes are under `/api`, use the session cookie, and need the `X-CSRF-TOKEN` header on state-changing requests.
+
+| Method | Route | Purpose |
+|---|---|---|
+| `POST` | `/register`, `/login`, `/logout` | Account and session (rate-limited, lockout) |
+| `GET` | `/me`, `/health`, `/styles` | Current user, model status, style catalogue |
+| `POST` | `/generate` | Start a design → `202 {id}` |
+| `GET` | `/status/{id}` | Poll status, image URL and metrics |
+| `GET` | `/history`, `/stats` | Your designs and aggregate metrics |
+| `DELETE` | `/generations/{id}` | Delete a design (owner only) |
+| `POST` | `/generations/{id}/rating` | 👍 / 👎, feeds the bandit |
+| `GET` | `/learning` | What the bandit has learned, per style |
+| `GET` | `/generations/{id}/palette` | Colour separation (inks, coverage, screens) |
+| `POST` | `/generations/{id}/colourway` | Re-colour into a new palette |
+| `GET` | `/generations/{id}/export` | Print file: `layout`, `width_cm`, `dpi` |
+| `POST` | `/generations/{id}/hd` | HD ×2 version for print |
+
+## Getting started
 
 **Windows, one click:** `run_project.bat` creates the environment on first run, starts both servers and opens http://localhost:5173.
 
@@ -96,18 +286,37 @@ These are the steps a textile unit takes after a design is approved, built into 
 
 ```bash
 cd textile_generator_backend
-python -m venv .venv && .venv\Scripts\activate
+python -m venv .venv && .venv\Scripts\activate        # macOS/Linux: source .venv/bin/activate
 pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements.txt
-python app.py                      # API on http://127.0.0.1:8000
+python app.py                                         # API on http://127.0.0.1:8000
 
 cd ../textile_generator_frontend
-npm ci && npm run dev              # UI on http://localhost:5173
+npm ci && npm run dev                                 # UI on http://localhost:5173
 ```
 
-On the first generation the model (`stabilityai/sd-turbo`, ~2.6 GB) is downloaded once from Hugging Face and cached. Set `GENERATOR_BACKEND=procedural` in `textile_generator_backend/.env` to run without the model. That mode is a non-ML motif renderer, and its results are clearly labelled as such.
+The model (`stabilityai/sd-turbo`, about 2.6 GB) downloads once on the first generation. Set `GENERATOR_BACKEND=procedural` in `.env` to run without it; that mode is a non-ML renderer and its results are labelled as such.
 
-**Docker (deployment):**
+**Tests:**
+
+```bash
+cd textile_generator_backend && python -m pytest -q     # 52 tests
+cd textile_generator_frontend && npm test               # 16 tests
+```
+
+The backend tests cover:
+- auth, lockout, CSRF, access control, validation, headers, CORS, rate limits and proxy handling
+- the seam metric and circular padding
+- colour separation, colourways and colour-lock accuracy
+- HD upscaling that stays seamless
+- repeat layouts and print size
+- the learning loop
+
+The frontend tests cover history, the production tools and palette contrast.
+
+## Deployment
+
+### Docker (anywhere)
 
 ```bash
 docker build -t smart-textile .
@@ -115,43 +324,78 @@ docker run -p 8000:8000 -v textile-data:/data \
   -e SECRET_KEY=... -e JWT_SECRET_KEY=... -e COOKIE_SECURE=false smart-textile
 ```
 
-Behind HTTPS, drop `COOKIE_SECURE=false`.
+One container: a Node stage builds the React app, and the Python stage serves it with the API as a non-root user, with a health check. Behind HTTPS, drop `COOKIE_SECURE=false`.
 
-**Tests:**
-- `cd textile_generator_backend && python -m pytest -q` runs 50 backend tests covering:
-  - auth, lockout, CSRF, access control, validation, security headers, CORS and rate limits
-  - the seam metric and circular padding
-  - colour separation, colourways and colour-lock accuracy
-  - HD upscaling that stays seamless
-  - the four repeat layouts, print size and DPI
-  - the learning loop
-- `cd textile_generator_frontend && npm test` runs 16 frontend tests (Vitest and Testing Library) covering:
-  - history delete and confirm
-  - production tools: rating, colourways, export limits and the HD warning
-  - palette contrast checks
+### Render (one click, free)
 
-## Project layout
+[`render.yaml`](render.yaml) is a Render Blueprint.
+
+1. In the [Render dashboard](https://dashboard.render.com), choose **New → Blueprint** and select this repository.
+2. Click **Apply**. Render builds the Dockerfile, generates `SECRET_KEY` and `JWT_SECRET_KEY`, and sets `TRUSTED_PROXIES=1`.
+3. Open `https://<service-name>.onrender.com`.
+
+> **The free plan has 512 MB of RAM**, and SD-Turbo needs about 4 GB. So the free blueprint runs the **procedural renderer** (non-ML, clearly labelled). All production tools, 3D views, auth and history work normally.
+>
+> For the full AI model, switch the service to an instance with at least 4 GB of RAM and set `GENERATOR_BACKEND=diffusion` and `CLIP_SCORE=true`.
+>
+> Free services sleep after 15 minutes without traffic, so the first visit after that takes about a minute. There's no persistent disk on the free plan, so accounts reset on each deploy.
+
+### Hugging Face Spaces (free, full AI)
+
+A free CPU Space has 16 GB of RAM, enough for the real model.
+
+1. Create a **Docker** Space.
+2. Add the `SECRET_KEY` and `JWT_SECRET_KEY` secrets, and the variable `TRUSTED_PROXIES=1`.
+3. Upload this repository with this header at the top of `README.md`:
+
+```yaml
+---
+title: Smart Textile
+sdk: docker
+app_port: 8000
+---
+```
+
+Open the Space's direct `*.hf.space` URL. The app forbids being embedded in other pages (`frame-ancestors 'none'`), so the preview on the Space page stays blank.
+
+## Project structure
 
 ```
-textile_generator_backend/   Flask API, generator, metrics, tests, evaluate.py
-textile_generator_frontend/  React + TypeScript + Tailwind UI
-research/texturegan/         CLIP-conditioned GAN prototype + 4,065-caption dataset index
+├── textile_generator_backend/
+│   ├── app/
+│   │   ├── routes/          auth.py · generation.py (API, background jobs)
+│   │   ├── models/          SQLAlchemy models + forward migrations
+│   │   └── utils/           generator.py (SD-Turbo, circular padding, HD)
+│   │                        textile_tools.py (separation, colourways, repeats, colour lock)
+│   │                        learning.py (Thompson sampling) · metrics.py (seam score)
+│   │                        clip_score.py (independent CLIP judge)
+│   ├── tests/               52 pytest tests
+│   ├── eval/                measured results (Markdown + CSV + images)
+│   └── evaluate.py          seam ablation and quality evaluation
+├── textile_generator_frontend/
+│   └── src/
+│       ├── components/      generator (studio, preview, 3D, production tools), auth, history
+│       ├── hooks/ services/ state and typed API client
+│       └── test/            16 Vitest tests
+├── research/
+│   ├── train_lora.py        LoRA fine-tuning on the 4,065-image dataset
+│   └── texturegan/          CLIP-conditioned GAN prototype + caption index
+├── Dockerfile · render.yaml · run_project.bat
 ```
 
-## Fine-tuning on our dataset (LoRA)
+## Research
 
-[`research/train_lora.py`](research/train_lora.py) fine-tunes SD-Turbo on our 4,065 captioned textile images with LoRA. The 869M-parameter UNet is frozen, and rank-16 adapters train in its attention layers: **3.3M trainable parameters, a 13 MB file**. Training runs with circular padding on, so the adapter learns under the same convolution behaviour as inference.
+- **Fine-tuning (LoRA).** [`research/train_lora.py`](research/train_lora.py) fine-tunes SD-Turbo on our 4,065 captioned textile images (abstract 1,885 · batik 1,626 · bandhani 554). The 869M-parameter UNet stays frozen; rank-16 adapters in its attention layers give **3.3M trainable parameters and a 13 MB file**, trained with circular padding on. It has been smoke-tested end to end on CPU (train, save, load into the app, generate). A full GPU run is planned, so no fine-tuned quality numbers are claimed yet.
+- **TextureGAN prototype.** [`research/texturegan/`](research/texturegan) holds our CLIP-conditioned generator design (text embedding, optional image embedding, two colours and noise → 512×512, with circular-padded convolutions). It isn't trained to a usable quality, so the app doesn't use it.
 
-- It reads `research/texturegan/all_image_captions.csv` directly on Kaggle (free T4 GPU, about 1 h for 2,000 steps).
-- To use the result, put the output folder next to the app and set `LORA_PATH=<folder>` in `.env`. Results are then labelled `+ <lora name>`.
-- The script has been smoke-tested end to end on CPU: train, save, load into the app and generate. The full training run is still to be done on a GPU, so no fine-tuned quality numbers are claimed yet.
+## Limitations and roadmap
 
-## Research prototype: TextureGAN
+- **GPU fine-tuning.** The LoRA hasn't had a full GPU run yet; next is training it and re-running the evaluation before and after.
+- **Human evaluation.** Quality is measured automatically (seam, ΔE, CLIP). A blind study with designers is the next step.
+- **Scale.** One generation runs at a time with SQLite on a single node. Multiple workers would need a job queue (for example Redis + RQ) and Postgres.
+- **CPU latency.** About 21 s per design on a laptop CPU, and HD ×2 takes about 3 minutes. On a GPU these take under a second and a few seconds.
+- **Licence.** SD-Turbo weights are under Stability AI's own licence (free for research and non-commercial use). Check its terms before any commercial use.
 
-`research/texturegan/` contains our CLIP-conditioned generator design (text embedding + optional image embedding + two colours + noise → 512×512, with circular-padded convolutions). It also holds the caption index for 4,065 images (abstract 1,885 · batik 1,626 · bandhani 554). Training it to a usable quality needs more GPU time than we had, so **the app does not use it**, and no trained weights or metrics are claimed for it.
+## License
 
-## Limitations
-
-- SD-Turbo is trained at 512×512. On a laptop CPU one image takes about 25 s (1 step, float32); a GPU takes well under a second.
-- Colours are passed to the model as nearest colour words, so palette matching is approximate.
-- Model licence: SD-Turbo weights are under Stability AI's own licence (free for research and non-commercial use). Check its terms before any commercial use.
+Code is under the [MIT License](LICENSE). The model weights keep their own licences.

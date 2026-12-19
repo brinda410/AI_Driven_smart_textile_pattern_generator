@@ -186,6 +186,30 @@ def test_login_is_rate_limited(client):
     assert 429 in codes
 
 
+def _login_codes(c, ip, n=11):
+    return [c.post('/api/login', json={'username': 'x', 'password': 'y'},
+                   headers={'X-Forwarded-For': ip}).status_code for _ in range(n)]
+
+
+def test_behind_proxy_rate_limits_are_per_visitor(monkeypatch):
+    """On Render/Spaces all traffic comes from the proxy: limits must follow X-Forwarded-For."""
+    monkeypatch.setenv('TRUSTED_PROXIES', '1')
+    app = create_app('testing')
+    limiter.reset()
+    with app.test_client() as c:
+        assert 429 in _login_codes(c, '203.0.113.7')          # one visitor hits the limit
+        assert 429 not in _login_codes(c, '198.51.100.9', 3)  # another visitor is unaffected
+    with app.app_context():
+        db.drop_all()
+
+
+def test_forwarded_ip_is_ignored_without_trusted_proxy(client):
+    """Without TRUSTED_PROXIES a client cannot dodge the limit by faking X-Forwarded-For."""
+    codes = [client.post('/api/login', json={'username': 'x', 'password': 'y'},
+                         headers={'X-Forwarded-For': f'10.0.0.{i}'}).status_code for i in range(12)]
+    assert 429 in codes
+
+
 def test_cors_only_allows_frontend_origin(client):
     ok = client.get('/api/styles', headers={'Origin': 'http://localhost:5173'})
     bad = client.get('/api/styles', headers={'Origin': 'https://evil.example'})
