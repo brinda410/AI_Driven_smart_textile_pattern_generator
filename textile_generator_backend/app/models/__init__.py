@@ -56,6 +56,9 @@ class Generation(db.Model):
     device = db.Column(db.String(10), nullable=True)
     gen_time_ms = db.Column(db.Integer, nullable=True)
     seam_score = db.Column(db.Float, nullable=True)
+    variant = db.Column(db.String(30), nullable=True)  # design direction chosen by the bandit
+    rating = db.Column(db.Integer, nullable=True)  # 1 = liked, -1 = disliked
+    parent_id = db.Column(db.Integer, nullable=True)  # set on colourways
 
     def to_dict(self):
         return {
@@ -76,6 +79,9 @@ class Generation(db.Model):
             'device': self.device,
             'gen_time_ms': self.gen_time_ms,
             'seam_score': self.seam_score,
+            'variant': self.variant,
+            'rating': self.rating,
+            'parent_id': self.parent_id,
         }
 
 

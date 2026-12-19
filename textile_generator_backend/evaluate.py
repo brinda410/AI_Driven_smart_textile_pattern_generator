@@ -75,8 +75,21 @@ def main():
         (b, bs), (o, os_) = agg(style, 'zeros'), agg(style, 'circular')
         name = f'**All ({len(rows) // 2} pairs)**' if style is None else style
         lines.append(f'| {name} | {b:.2f} ± {bs:.2f} | {o:.2f} ± {os_:.2f} | {100 * (1 - o / b):.0f}% |')
+    # Paired test: same style + seed, only the padding differs
+    import numpy as np
+    pairs = {(r['style'], r['seed']): {} for r in rows}
+    for r in rows:
+        pairs[(r['style'], r['seed'])][r['padding']] = r['seam_score']
+    d = np.array([v['zeros'] - v['circular'] for v in pairs.values()])
+    rng = np.random.default_rng(0)
+    flips = rng.choice([-1, 1], size=(100_000, len(d)))
+    p = float(((flips * d).mean(1) >= d.mean()).mean())
+    wins = int((d > 0).sum())
     avg_ms = statistics.mean(r['time_ms'] for r in rows)
-    lines += ['', f'Mean generation time: {avg_ms / 1000:.1f} s per image on {gen.device}.']
+    lines += ['', f'Circular padding gave the lower seam score in **{wins}/{len(d)}** paired runs '
+              f'(same prompt and seed). Paired sign-flip permutation test, 100,000 permutations: '
+              f'p {"< 0.00001" if p == 0 else f"= {p:.5f}"}.',
+              '', f'Mean generation time: {avg_ms / 1000:.1f} s per image on {gen.device} ({args.steps} denoising step).']
     (OUT / 'results.md').write_text('\n'.join(lines) + '\n')
     print('\n'.join(lines))
 

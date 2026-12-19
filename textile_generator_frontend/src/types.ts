@@ -52,6 +52,9 @@ export interface GenerationStatus {
   device?: string | null;
   gen_time_ms?: number | null;
   seam_score?: number | null;
+  variant?: string | null;
+  rating?: number | null;
+  parent_id?: number | null;
 }
 
 export interface User {
@@ -76,3 +79,17 @@ export interface ModelStats {
   avg_time_ms: number;
   avg_seam_score: number | null;
 }
+
+export interface PaletteColour {
+  hex: string;
+  coverage: number;
+}
+
+export interface LearningStyle {
+  style: StyleId;
+  ratings: number;
+  best: string | null;
+  variants: { variant: string; likes: number; dislikes: number; ratings: number; preference: number }[];
+}
+
+export type RepeatLayout = 'block' | 'half_drop' | 'half_brick' | 'mirror';

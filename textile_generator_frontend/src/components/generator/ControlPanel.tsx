@@ -1,3 +1,4 @@
+import { STARTERS, paletteByName, type Starter } from '../../data/presets';
 import type { RefObject } from 'react';
 import { StyleSelector } from './StyleSelector';
 import { ImageUploader } from './ImageUploader';
@@ -32,15 +33,8 @@ interface Props {
   onGenerate: () => void;
   disableGenerate?: boolean;
   stylesLoaded: boolean;
+  onStarter: (s: Starter) => void;
 }
-
-const promptSuggestions = [
-  'intricate geometric floral pattern with symmetry',
-  'royal bandhani tie-dye circular motifs in gold and crimson',
-  'batik wax-resist with organic crackle veins and lotus flowers',
-  'delicate Jaipuri botanical block print with blooming buta',
-  'ornate kashmiri paisley kalka teardrops with zardozi swirls',
-];
 
 export function ControlPanel(props: Props) {
   const {
@@ -66,6 +60,7 @@ export function ControlPanel(props: Props) {
     disableGenerate,
     stylesLoaded,
     promptRef,
+    onStarter,
   } = props;
 
   return (
@@ -95,19 +90,31 @@ export function ControlPanel(props: Props) {
       {/* 3. Prompt Input with Quick Chips */}
       <div className="space-y-2">
         <PromptInput ref={promptRef} value={prompt} onChange={onPrompt} />
-        <div className="flex flex-wrap gap-1.5 items-center pt-1">
-          <span className="text-[10px] text-slate-400 font-semibold">Try prompt:</span>
-          {promptSuggestions.slice(0, 3).map((sugg) => (
-            <button
-              key={sugg}
-              type="button"
-              onClick={() => onPrompt(sugg)}
-              className="text-[10px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-primary-50 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 truncate max-w-[200px] transition-all border border-slate-200 dark:border-slate-700"
-              title={sugg}
-            >
-              {sugg}
-            </button>
-          ))}
+        <div className="space-y-1.5 pt-1">
+          <span className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider block">
+            Design starters · a full brief for a real product
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {STARTERS.map((s) => {
+              const pal = paletteByName(s.palette);
+              return (
+                <button
+                  key={s.label}
+                  type="button"
+                  onClick={() => onStarter(s)}
+                  className="flex items-center gap-1.5 text-[11px] pl-1.5 pr-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-primary-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-all border border-slate-200 dark:border-slate-700"
+                  title={`${s.prompt} · ${s.palette}`}
+                >
+                  <span className="flex -space-x-1">
+                    {pal.colours.map((c) => (
+                      <span key={c} className="h-2.5 w-2.5 rounded-full border border-white/70" style={{ backgroundColor: c }} />
+                    ))}
+                  </span>
+                  <span className="font-semibold">{s.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

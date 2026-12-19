@@ -52,5 +52,6 @@ export function useGenerator() {
     loading: pendingId !== null,
     previewUrl: status?.status === 'completed' ? status.image_url ?? null : null,
     generate,
+    show: setStatus, // load an existing generation (history item, colourway) into the preview
   };
 }

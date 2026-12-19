@@ -7,9 +7,10 @@ import type { GenerationStatus } from '../types';
 
 interface HistoryPanelProps {
   generationStatus?: GenerationStatus | null;
+  onSelect?: (g: GenerationStatus) => void;
 }
 
-export function HistoryPanel({ generationStatus }: HistoryPanelProps) {
+export function HistoryPanel({ generationStatus, onSelect }: HistoryPanelProps) {
   const [items, setItems] = useState<GenerationStatus[]>([]);
   const [loading, setLoading] = useState(true);
   const [confirmId, setConfirmId] = useState<number | null>(null);
@@ -72,7 +73,9 @@ export function HistoryPanel({ generationStatus }: HistoryPanelProps) {
                 <div className="min-w-0">
                   <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">{item.prompt}</p>
                   <p className="text-xs text-slate-500">
-                    {item.style} · {item.status}
+                    {item.parent_id ? 'colourway' : item.style} · {item.status}
+                    {item.rating === 1 && ' · 👍'}
+                    {item.rating === -1 && ' · 👎'}
                     {item.seam_score != null && ` · seam ${item.seam_score.toFixed(2)}`}
                     {item.gen_time_ms != null && ` · ${(item.gen_time_ms / 1000).toFixed(1)}s`}
                   </p>
@@ -101,10 +104,10 @@ export function HistoryPanel({ generationStatus }: HistoryPanelProps) {
                   </>
                 ) : (
                   <>
-                    {item.image_url && (
-                      <a href={item.image_url} target="_blank" rel="noreferrer" className="text-primary-600 text-xs font-semibold">
-                        View
-                      </a>
+                    {item.image_url && item.status === 'completed' && (
+                      <button type="button" onClick={() => onSelect?.(item)} className="text-primary-600 text-xs font-semibold">
+                        Open
+                      </button>
                     )}
                     {item.status !== 'processing' && (
                       <button

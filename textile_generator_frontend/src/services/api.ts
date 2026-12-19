@@ -1,5 +1,15 @@
 import axios from 'axios';
-import type { ApiHealth, GenerationRequest, GenerationStatus, ModelStats, StyleOption, User } from '../types';
+import type {
+  ApiHealth,
+  GenerationRequest,
+  GenerationStatus,
+  LearningStyle,
+  ModelStats,
+  PaletteColour,
+  RepeatLayout,
+  StyleOption,
+  User,
+} from '../types';
 
 // Same-origin API. The session is an httpOnly cookie the browser sends itself; axios copies
 // the CSRF cookie into the X-CSRF-TOKEN header on every mutating request.
@@ -52,3 +62,18 @@ export async function logout(): Promise<void> {
 export async function deleteGeneration(id: number): Promise<void> {
   await api.delete(`/api/generations/${id}`);
 }
+
+export async function rateGeneration(id: number, value: 1 | -1 | 0): Promise<GenerationStatus> {
+  return (await api.post(`/api/generations/${id}/rating`, { value })).data.generation;
+}
+export async function getPalette(id: number, k = 6): Promise<{ colours: PaletteColour[]; screens: number }> {
+  return (await api.get(`/api/generations/${id}/palette`, { params: { k } })).data;
+}
+export async function makeColourway(id: number, colours: string[]): Promise<GenerationStatus> {
+  return (await api.post(`/api/generations/${id}/colourway`, { colours })).data.generation;
+}
+export async function getLearning(): Promise<LearningStyle[]> {
+  return (await api.get('/api/learning')).data.styles;
+}
+export const exportUrl = (id: number, layout: RepeatLayout, widthCm: number, dpi: number) =>
+  `/api/generations/${id}/export?layout=${layout}&width_cm=${widthCm}&dpi=${dpi}`;

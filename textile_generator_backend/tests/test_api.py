@@ -39,7 +39,7 @@ def signup_login(c, username='weaver', password=GOOD_PW):
 
 
 def wait_done(c, gen_id):
-    for _ in range(100):
+    for _ in range(400):
         g = c.get(f'/api/status/{gen_id}').get_json()['generation']
         if g['status'] != 'processing':
             return g
@@ -220,3 +220,128 @@ def test_prompt_builder_uses_colour_words_not_hex():
     p = build_prompt('lotus', 'batik', 'crackle', '#881337', '#F59E0B')
     assert '#' not in p and 'maroon' in p and 'amber' in p and 'crackle' in p
     assert colour_name('#3c288c') == 'indigo'
+
+
+# --- production tools: colour separation, colourways, print-ready repeats -------
+
+def _make_generation(c):
+    signup_login(c)
+    r = c.post('/api/generate', json={'prompt': 'peacock feathers', 'style': 'paisley',
+                                      'color_1': '#1e3a8a', 'color_2': '#f59e0b'}, headers=csrf(c))
+    return wait_done(c, r.get_json()['generation']['id'])
+
+
+def test_palette_reports_colours_with_coverage_summing_to_one(client):
+    g = _make_generation(client)
+    data = client.get(f'/api/generations/{g["id"]}/palette?k=5').get_json()
+    assert 2 <= len(data['colours']) <= 5 and 1 <= data['screens'] <= 5
+    assert abs(sum(c['coverage'] for c in data['colours']) - 1) < 0.01
+    assert all(c['hex'].startswith('#') and len(c['hex']) == 7 for c in data['colours'])
+
+
+def test_colourway_creates_a_recoloured_child_owned_by_the_user(client):
+    g = _make_generation(client)
+    palette = ['#0f172a', '#14b8a6', '#fde68a']
+    assert client.post(f'/api/generations/{g["id"]}/colourway', json={'colours': palette}).status_code == 401  # CSRF
+    r = client.post(f'/api/generations/{g["id"]}/colourway', json={'colours': palette}, headers=csrf(client))
+    assert r.status_code == 201
+    child = r.get_json()['generation']
+    assert child['parent_id'] == g['id'] and child['model_used'] == 'colourway'
+    img = Image.open(io.BytesIO(client.get(child['image_url']).data)).convert('RGB')
+    new_colours = {tuple(int(h[i:i + 2], 16) for i in (1, 3, 5)) for h in palette}
+    dominant = [tuple(int(c['hex'][i:i + 2], 16) for i in (1, 3, 5))
+                for c in client.get(f'/api/generations/{child["id"]}/palette?k=4').get_json()['colours']
+                if c['coverage'] >= 0.1]
+    # every major ink of the colourway (>=10% coverage) is close to one of the requested colours
+    assert all(min(sum((a - b) ** 2 for a, b in zip(d, n)) for n in new_colours) < 60 ** 2 for d in dominant)
+    assert img.size == (512, 512)
+
+
+@pytest.mark.parametrize('body', [{'colours': ['#fff']}, {'colours': ['#000000']}, {'colours': 'red'},
+                                  {'colours': ['#000000', 'javascript:1']}])
+def test_colourway_validates_input(client, body):
+    g = _make_generation(client)
+    assert client.post(f'/api/generations/{g["id"]}/colourway', json=body, headers=csrf(client)).status_code == 400
+
+
+@pytest.mark.parametrize('layout', ['block', 'half_drop', 'half_brick', 'mirror'])
+def test_export_is_print_ready_at_requested_size_and_dpi(client, layout):
+    g = _make_generation(client)
+    r = client.get(f'/api/generations/{g["id"]}/export?layout={layout}&width_cm=20&dpi=150')
+    assert r.status_code == 200 and 'attachment' in r.headers['Content-Disposition']
+    img = Image.open(io.BytesIO(r.data))
+    assert img.size == (round(20 / 2.54 * 150),) * 2
+    assert round(img.info['dpi'][0]) == 150
+
+
+@pytest.mark.parametrize('query', ['layout=spiral', 'dpi=600', 'width_cm=500', 'width_cm=150&dpi=300'])
+def test_export_rejects_bad_or_oversized_requests(client, query):
+    g = _make_generation(client)
+    assert client.get(f'/api/generations/{g["id"]}/export?{query}').status_code == 400
+
+
+def test_tools_are_owner_only(client):
+    g = _make_generation(client)
+    client.post('/api/logout', headers=csrf(client))
+    signup_login(client, 'intruder')
+    for url in (f'/api/generations/{g["id"]}/palette', f'/api/generations/{g["id"]}/export'):
+        assert client.get(url).status_code == 404
+    assert client.post(f'/api/generations/{g["id"]}/colourway', json={'colours': ['#000000', '#ffffff']},
+                       headers=csrf(client)).status_code == 404
+
+
+def test_half_drop_repeat_shifts_alternate_columns_by_half_a_tile():
+    from app.utils.textile_tools import repeat_tile
+    tile = Image.new('RGB', (4, 4), 'white')
+    tile.putpixel((0, 0), (255, 0, 0))
+    out = repeat_tile(tile, 'half_drop', 2, 2)
+    assert out.getpixel((0, 0)) == (255, 0, 0)  # column 0: no drop
+    assert out.getpixel((4, 2)) == (255, 0, 0)  # column 1: dropped by half the tile height
+    assert out.getpixel((4, 0)) != (255, 0, 0)
+
+
+# --- learning from feedback --------------------------------------------------------
+
+def test_rating_validates_and_is_owner_only(client):
+    g = _make_generation(client)
+    url = f'/api/generations/{g["id"]}/rating'
+    assert client.post(url, json={'value': 5}, headers=csrf(client)).status_code == 400
+    r = client.post(url, json={'value': 1}, headers=csrf(client))
+    assert r.status_code == 200 and r.get_json()['generation']['rating'] == 1
+    assert g['variant'] in ('heritage', 'luxury', 'contemporary', 'botanical', 'dense')
+    client.post('/api/logout', headers=csrf(client))
+    signup_login(client, 'intruder')
+    assert client.post(url, json={'value': -1}, headers=csrf(client)).status_code == 404
+
+
+def test_bandit_learns_to_prefer_the_liked_design_direction(client):
+    """Simulate users who like 'botanical' and dislike everything else: after feedback,
+    Thompson sampling should choose 'botanical' far more often than chance (1 in 5)."""
+    from app.models import Generation, User
+    from app.utils.learning import VARIANTS, choose_variant, learning_stats
+    with client.application.app_context():
+        u = User(username='sim', email='sim@example.com')
+        u.set_password(GOOD_PW)
+        db.session.add(u)
+        db.session.commit()
+        for v in VARIANTS:
+            for i in range(12):
+                liked = v == 'botanical' and i < 10 or v != 'botanical' and i < 2
+                db.session.add(Generation(user_id=u.id, prompt='x', style='batik', status='completed',
+                                          variant=v, rating=1 if liked else -1))
+        db.session.commit()
+        rng = np.random.default_rng(0)
+        picks = [choose_variant('batik', rng) for _ in range(300)]
+        assert picks.count('botanical') / len(picks) > 0.9
+        # an untouched style still explores every direction
+        explore = {choose_variant('ikat', rng) for _ in range(300)}
+        assert explore == set(VARIANTS)
+        stats = {s['style']: s for s in learning_stats(['batik'])}
+        assert stats['batik']['best'] == 'botanical' and stats['batik']['ratings'] == 60
+
+
+def test_learning_endpoint_requires_login(client):
+    assert client.get('/api/learning').status_code == 401
+    signup_login(client)
+    data = client.get('/api/learning').get_json()
+    assert len(data['styles']) == 5 and 'Thompson' in data['method']

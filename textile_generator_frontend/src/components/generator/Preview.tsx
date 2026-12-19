@@ -20,7 +20,7 @@ interface Props {
   loading: boolean;
 }
 
-type ViewMode = 'single' | 'grid2x2' | 'grid3x3' | 'fabric3d';
+type ViewMode = 'single' | 'grid2x2' | 'grid3x3' | 'seam' | 'fabric3d';
 
 export function Preview({ previewUrl, status, loading }: Props) {
   const [viewMode, setViewMode] = useState<ViewMode>('single');
@@ -109,7 +109,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
           <button
             type="button"
             onClick={() => setViewMode('single')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
               viewMode === 'single'
                 ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -120,7 +120,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
           <button
             type="button"
             onClick={() => setViewMode('grid2x2')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
               viewMode === 'grid2x2'
                 ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -131,7 +131,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
           <button
             type="button"
             onClick={() => setViewMode('grid3x3')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
               viewMode === 'grid3x3'
                 ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
@@ -141,8 +141,20 @@ export function Preview({ previewUrl, status, loading }: Props) {
           </button>
           <button
             type="button"
+            onClick={() => setViewMode('seam')}
+            title="Offset the tile by half so its edges meet in the centre, like a designer's offset check"
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+              viewMode === 'seam'
+                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+            }`}
+          >
+            Seam check
+          </button>
+          <button
+            type="button"
             onClick={() => setViewMode('fabric3d')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1 ${
+            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1 ${
               viewMode === 'fabric3d'
                 ? 'bg-primary-500 text-white shadow-sm'
                 : 'text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-slate-700'
@@ -208,6 +220,30 @@ export function Preview({ previewUrl, status, loading }: Props) {
           )}
 
           {/* MODE 4: 3D Fabric Drape Simulator */}
+          {viewMode === 'seam' && (
+            <motion.div
+              key="seam"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="relative w-full h-full overflow-hidden"
+            >
+              {/* 2x2 repeat shifted by half a tile: the four tile corners meet in the centre */}
+              <div
+                className="absolute"
+                style={{ inset: '-50%', backgroundImage: `url(${currentImg})`, backgroundSize: '50% 50%', backgroundRepeat: 'repeat' }}
+              />
+              <div className="absolute inset-0 pointer-events-none">
+                <div className="absolute left-1/2 top-0 bottom-0 border-l border-dashed border-white/70 mix-blend-difference" />
+                <div className="absolute top-1/2 left-0 right-0 border-t border-dashed border-white/70 mix-blend-difference" />
+              </div>
+              <div className="absolute bottom-4 left-4 right-4 text-[11px] text-white/90 bg-slate-900/80 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10">
+                Tile edges moved to the dashed lines. A seamless tile shows no break there
+                {status?.seam_score != null && ` · measured seam score ${status.seam_score.toFixed(2)} (≈1.0 is seamless)`}
+              </div>
+            </motion.div>
+          )}
+
           {viewMode === 'fabric3d' && (
             <motion.div
               key="fabric3d"

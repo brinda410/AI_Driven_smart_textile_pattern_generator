@@ -4,18 +4,21 @@ import io
 import logging
 import math
 import re
+import time
 import uuid
 from pathlib import Path
 from threading import Thread
 
-from flask import Blueprint, current_app, jsonify, request, send_from_directory
+from flask import Blueprint, current_app, jsonify, request, send_file, send_from_directory
 from flask_jwt_extended import get_jwt_identity, jwt_required
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import func
 
 from app import limiter
 from app.models import Generation, db, utcnow
+from app.utils import textile_tools
 from app.utils.generator import TextileGenerator
+from app.utils.learning import choose_variant, learning_stats
 from app.utils.metrics import seam_score
 
 logger = logging.getLogger(__name__)
@@ -103,12 +106,17 @@ def generate():
         return jsonify({'error': str(e)}), 400
 
     gen = Generation(user_id=_user_id(), prompt=prompt, style=style, pattern=pattern,
-                     color_1=color_1, color_2=color_2, seed=seed, steps=steps, status='processing')
+                     color_1=color_1, color_2=color_2, seed=seed, steps=steps, status='processing',
+                     variant=choose_variant(style))
     db.session.add(gen)
     db.session.commit()
 
     app = current_app._get_current_object()
-    Thread(target=_run, args=(app, gen.id, reference), daemon=True).start()
+    if app.config.get('SYNC_GENERATION'):
+        _run(app, gen.id, reference)
+        db.session.refresh(gen)
+    else:
+        Thread(target=_run, args=(app, gen.id, reference), daemon=True).start()
     return jsonify({'generation': gen.to_dict()}), 202
 
 
@@ -118,7 +126,7 @@ def _run(app, generation_id, reference):
         try:
             image, seed, meta = get_generator().generate(
                 gen.prompt, gen.style, gen.pattern, gen.color_1, gen.color_2, gen.seed, gen.steps,
-                app.config['IMAGE_SIZE'], reference)
+                app.config['IMAGE_SIZE'], reference, variant=gen.variant)
             filename = f'{uuid.uuid4().hex}.png'  # unguessable name
             image.save(Path(app.config['UPLOAD_FOLDER']) / filename, format='PNG')
             score = seam_score(image)
@@ -201,3 +209,103 @@ def stats():
     return jsonify({'by_model': [
         {'model': m, 'count': n, 'avg_time_ms': round(t or 0), 'avg_seam_score': round(s, 3) if s else None}
         for m, n, t, s in rows]})
+
+
+# ---------- feedback and learning -------------------------------------------------------
+
+@generation_bp.post('/generations/<int:generation_id>/rating')
+@jwt_required()
+@limiter.limit('120 per minute')
+def rate(generation_id):
+    gen = _owned(generation_id)
+    if not gen:
+        return jsonify({'error': 'Not found'}), 404
+    value = (request.get_json(silent=True) or {}).get('value')
+    if value not in (1, -1, 0):
+        return jsonify({'error': 'Rating must be 1, -1 or 0'}), 400
+    if gen.status != 'completed':
+        return jsonify({'error': 'Only finished generations can be rated'}), 409
+    gen.rating = value or None
+    db.session.commit()
+    return jsonify({'generation': gen.to_dict()})
+
+
+@generation_bp.get('/learning')
+@jwt_required()
+def learning():
+    """What the bandit has learned from all users' ratings, per style."""
+    styles = [s['id'] for s in current_app.config['SUPPORTED_STYLES']]
+    return jsonify({'method': 'Thompson sampling over prompt design directions', 'styles': learning_stats(styles)})
+
+
+# ---------- production tools ------------------------------------------------------------
+
+def _owned_image(generation_id):
+    gen = _owned(generation_id)
+    if not gen or gen.status != 'completed' or not gen.image_path:
+        return None, None
+    path = Path(current_app.config['UPLOAD_FOLDER']) / gen.image_path
+    if not path.is_file():
+        return None, None
+    return gen, Image.open(path).convert('RGB')
+
+
+@generation_bp.get('/generations/<int:generation_id>/palette')
+@jwt_required()
+def palette(generation_id):
+    gen, img = _owned_image(generation_id)
+    if not gen:
+        return jsonify({'error': 'Not found'}), 404
+    k = min(max(request.args.get('k', 6, type=int), 2), 8)
+    colours = textile_tools.extract_palette(img, k)
+    significant = [c for c in colours if c['coverage'] >= 0.02]
+    return jsonify({'colours': colours, 'screens': len(significant)})
+
+
+@generation_bp.post('/generations/<int:generation_id>/colourway')
+@jwt_required()
+@limiter.limit('30 per minute')
+def colourway(generation_id):
+    gen, img = _owned_image(generation_id)
+    if not gen:
+        return jsonify({'error': 'Not found'}), 404
+    colours = (request.get_json(silent=True) or {}).get('colours')
+    if (not isinstance(colours, list) or not 2 <= len(colours) <= 8
+            or not all(isinstance(c, str) and HEX_RE.match(c) for c in colours)):
+        return jsonify({'error': 'Send 2-8 hex colours'}), 400
+    start = time.perf_counter()
+    out = textile_tools.recolour(img, colours)
+    filename = f'{uuid.uuid4().hex}.png'
+    out.save(Path(current_app.config['UPLOAD_FOLDER']) / filename, format='PNG')
+    score = seam_score(out)
+    child = Generation(user_id=gen.user_id, prompt=gen.prompt, style=gen.style, pattern=gen.pattern,
+                       color_1=colours[0], color_2=colours[1], seed=gen.seed, steps=gen.steps,
+                       image_path=filename, status='completed', completed_at=utcnow(), model_used='colourway',
+                       device='cpu', gen_time_ms=int((time.perf_counter() - start) * 1000),
+                       seam_score=score if math.isfinite(score) else None, variant=gen.variant, parent_id=gen.id)
+    db.session.add(child)
+    db.session.commit()
+    return jsonify({'generation': child.to_dict()}), 201
+
+
+@generation_bp.get('/generations/<int:generation_id>/export')
+@jwt_required()
+@limiter.limit('10 per minute')
+def export(generation_id):
+    gen, img = _owned_image(generation_id)
+    if not gen:
+        return jsonify({'error': 'Not found'}), 404
+    layout = request.args.get('layout', 'block')
+    width_cm = request.args.get('width_cm', 50, type=float)
+    dpi = request.args.get('dpi', 150, type=int)
+    if layout not in textile_tools.LAYOUTS or dpi not in (72, 150, 300) or not 10 <= width_cm <= 150:
+        return jsonify({'error': 'Layout must be block/half_drop/half_brick/mirror, DPI 72/150/300, width 10-150 cm'}), 400
+    try:
+        panel = textile_tools.print_file(img, layout, width_cm, dpi)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    buf = io.BytesIO()
+    panel.save(buf, format='PNG', dpi=(dpi, dpi))
+    buf.seek(0)
+    name = f'textile-{gen.id}-{layout}-{int(width_cm)}cm-{dpi}dpi.png'
+    return send_file(buf, mimetype='image/png', as_attachment=True, download_name=name)

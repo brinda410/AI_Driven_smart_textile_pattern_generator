@@ -1,0 +1,130 @@
+"""Production tools a textile mill needs after a design is approved.
+
+- Colour separation: the dominant ink colours and how much of the print each covers.
+  In screen / rotary printing every colour is one screen, so this is the screen count.
+- Colourways: the same design re-coloured into a new palette, keeping its shading.
+- Print-ready repeats: the tile laid out as block, half-drop, half-brick or mirror repeat,
+  at a physical width and DPI, ready for a digital textile printer's RIP.
+"""
+import numpy as np
+from PIL import Image, ImageOps
+
+LAYOUTS = ('block', 'half_drop', 'half_brick', 'mirror')
+MAX_EXPORT_PX = 6000
+
+
+def _kmeans(pixels: np.ndarray, k: int, iters: int = 20, seed: int = 0):
+    """Plain k-means with k-means++ init. pixels: (n, 3) float32. Returns (centres, labels)."""
+    rng = np.random.default_rng(seed)
+    centres = [pixels[rng.integers(len(pixels))]]
+    for _ in range(1, k):
+        d = np.min(((pixels[:, None, :] - np.array(centres)[None]) ** 2).sum(-1), axis=1)
+        if d.sum() == 0:
+            break
+        centres.append(pixels[rng.choice(len(pixels), p=d / d.sum())])
+    centres = np.array(centres, dtype=np.float32)
+    for _ in range(iters):
+        labels = ((pixels[:, None, :] - centres[None]) ** 2).sum(-1).argmin(1)
+        new = np.array([pixels[labels == i].mean(0) if np.any(labels == i) else centres[i] for i in range(len(centres))])
+        if np.allclose(new, centres, atol=0.5):
+            break
+        centres = new.astype(np.float32)
+    labels = ((pixels[:, None, :] - centres[None]) ** 2).sum(-1).argmin(1)
+    return centres, labels
+
+
+def _hex(rgb) -> str:
+    return '#{:02x}{:02x}{:02x}'.format(*(int(round(v)) for v in np.clip(rgb, 0, 255)))
+
+
+def _rgb(hex_colour: str) -> np.ndarray:
+    return np.array([int(hex_colour[i:i + 2], 16) for i in (1, 3, 5)], dtype=np.float32)
+
+
+def _luma(rgb) -> float:
+    return float(0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2])
+
+
+def extract_palette(image: Image.Image, k: int = 6) -> list[dict]:
+    """Dominant colours with coverage, largest first (colour separation)."""
+    small = np.asarray(image.convert('RGB').resize((96, 96), Image.Resampling.BILINEAR), dtype=np.float32).reshape(-1, 3)
+    centres, labels = _kmeans(small, k)
+    counts = np.bincount(labels, minlength=len(centres)).astype(np.float64)
+    # Merge inks a printer could not tell apart (closer than ~25 RGB units) into one screen
+    inks: list[list] = []
+    for i in np.argsort(-counts):
+        if counts[i] == 0:
+            continue
+        for ink in inks:
+            if np.linalg.norm(ink[0] - centres[i]) < 25:
+                ink[0] = (ink[0] * ink[1] + centres[i] * counts[i]) / (ink[1] + counts[i])
+                ink[1] += counts[i]
+                break
+        else:
+            inks.append([centres[i].astype(np.float64), counts[i]])
+    inks.sort(key=lambda ink: -ink[1])
+    total = sum(ink[1] for ink in inks)
+    return [{'hex': _hex(c), 'coverage': round(float(n / total), 4)} for c, n in inks]
+
+
+def recolour(image: Image.Image, palette: list[str]) -> Image.Image:
+    """Colourway: cluster the design into len(palette) inks, then map inks to the new colours
+    in order of lightness (dark ink -> darkest new colour). Each pixel keeps its offset from
+    its ink's centre, so shading and texture inside a motif survive the recolour."""
+    rgb = np.asarray(image.convert('RGB'), dtype=np.float32)
+    h, w_, _ = rgb.shape
+    k = len(palette)
+    sample = np.asarray(image.convert('RGB').resize((96, 96), Image.Resampling.BILINEAR), dtype=np.float32).reshape(-1, 3)
+    centres, _ = _kmeans(sample, k)
+    src_order = sorted(range(len(centres)), key=lambda i: _luma(centres[i]))
+    targets = sorted((_rgb(c) for c in palette), key=_luma)
+    mapping = np.zeros_like(centres)
+    for rank, i in enumerate(src_order):
+        mapping[i] = targets[min(rank, len(targets) - 1)]
+    flat = rgb.reshape(-1, 3)
+    out = np.empty_like(flat)
+    for start in range(0, len(flat), 65536):  # chunked to bound memory
+        chunk = flat[start:start + 65536]
+        # Soft assignment: an anti-aliased edge pixel between two inks stays between the two new inks
+        d2 = ((chunk[:, None, :] - centres[None]) ** 2).sum(-1)
+        w = np.exp(-(d2 - d2.min(1, keepdims=True)) / (2 * 30.0 ** 2))
+        w /= w.sum(1, keepdims=True)
+        out[start:start + 65536] = w @ mapping + (chunk - w @ centres) * 0.6
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8).reshape(h, w_, 3))
+
+
+def repeat_tile(tile: Image.Image, layout: str, cols: int, rows: int) -> Image.Image:
+    """Lay the tile out cols x rows in one of the standard textile repeat structures."""
+    if layout not in LAYOUTS:
+        raise ValueError('Unknown layout')
+    tile = tile.convert('RGB')
+    tw, th = tile.size
+    canvas = Image.new('RGB', (tw * cols, th * rows))
+    flipped_h = ImageOps.mirror(tile)
+    flipped_v = ImageOps.flip(tile)
+    flipped_hv = ImageOps.flip(flipped_h)
+    for c in range(-1, cols + 1):
+        for r in range(-1, rows + 1):
+            x, y, t = c * tw, r * th, tile
+            if layout == 'half_drop' and c % 2:
+                y += th // 2
+            elif layout == 'half_brick' and r % 2:
+                x += tw // 2
+            elif layout == 'mirror':
+                t = [[tile, flipped_h], [flipped_v, flipped_hv]][r % 2][c % 2]
+            canvas.paste(t, (x, y))
+    return canvas
+
+
+def print_file(tile: Image.Image, layout: str, width_cm: float, dpi: int) -> Image.Image:
+    """A square print panel width_cm wide at dpi, filled with the chosen repeat.
+    The design repeat is kept at 16 cm (a common repeat size), so a wider panel holds more repeats."""
+    px = round(width_cm / 2.54 * dpi)
+    if px > MAX_EXPORT_PX:
+        raise ValueError(f'That is {px}px; the limit is {MAX_EXPORT_PX}px. Lower the width or DPI.')
+    repeat_px = max(64, round(16 / 2.54 * dpi))
+    tile = tile.convert('RGB').resize((repeat_px, repeat_px), Image.Resampling.LANCZOS)
+    n = px // repeat_px + 2
+    panel = repeat_tile(tile, layout, n, n).crop((0, 0, px, px))
+    panel.info['dpi'] = (dpi, dpi)
+    return panel

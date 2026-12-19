@@ -16,6 +16,7 @@ from typing import Optional
 import numpy as np
 from PIL import Image
 
+from app.utils.learning import VARIANTS
 from app.utils.procedural import render_procedural
 
 logger = logging.getLogger(__name__)
@@ -58,12 +59,13 @@ def colour_name(hex_colour: Optional[str]) -> Optional[str]:
     return min(NAMED_COLOURS, key=lambda n: np.sum((np.array(NAMED_COLOURS[n]) - rgb) ** 2))
 
 
-def build_prompt(prompt, style, pattern=None, color_1=None, color_2=None) -> str:
-    parts = [prompt, STYLE_PROMPTS.get(style, 'traditional textile'), PATTERN_PROMPTS.get(pattern or '', '')]
+def build_prompt(prompt, style, pattern=None, color_1=None, color_2=None, variant=None) -> str:
+    parts = [prompt, STYLE_PROMPTS.get(style, 'traditional textile'), PATTERN_PROMPTS.get(pattern or '', ''),
+             VARIANTS.get(variant or '', '')]
     colours = [c for c in (colour_name(color_1), colour_name(color_2)) if c]
     if colours:
         parts.append(' and '.join(colours) + ' colour palette')
-    parts.append('flat top-down fabric swatch, seamless repeating textile pattern, highly detailed')
+    parts.append('flat top-down printed fabric swatch, seamless repeating textile design, sharp focus, highly detailed')
     return ', '.join(p for p in parts if p)
 
 
@@ -115,7 +117,7 @@ class TextileGenerator:
 
     def generate(self, prompt: str, style: str, pattern: Optional[str] = None, color_1: Optional[str] = None,
                  color_2: Optional[str] = None, seed: Optional[int] = None, steps: int = 1, size: int = 512,
-                 reference: Optional[Image.Image] = None, seamless: bool = True):
+                 reference: Optional[Image.Image] = None, seamless: bool = True, variant: Optional[str] = None):
         """Returns (image, seed, meta). meta records what actually produced the image."""
         seed = int(np.random.randint(0, 2**31 - 1)) if seed is None else int(seed)
         start = time.perf_counter()
@@ -129,7 +131,8 @@ class TextileGenerator:
                     logger.exception('Model load failed, using procedural fallback')
 
             if self.loaded:
-                image = self._diffuse(prompt, style, pattern, color_1, color_2, seed, steps, size, reference, seamless)
+                image = self._diffuse(prompt, style, pattern, color_1, color_2, seed, steps, size, reference, seamless,
+                                      variant)
                 model_used = self.model_id
             else:
                 ref_uri = None
@@ -145,11 +148,11 @@ class TextileGenerator:
                 'gen_time_ms': int((time.perf_counter() - start) * 1000), 'steps': steps if self.loaded else 0}
         return image, seed, meta
 
-    def _diffuse(self, prompt, style, pattern, color_1, color_2, seed, steps, size, reference, seamless):
+    def _diffuse(self, prompt, style, pattern, color_1, color_2, seed, steps, size, reference, seamless, variant=None):
         import torch
         set_seamless(self.txt2img.unet, seamless)
         set_seamless(self.txt2img.vae, seamless)
-        full_prompt = build_prompt(prompt, style, pattern, color_1, color_2)
+        full_prompt = build_prompt(prompt, style, pattern, color_1, color_2, variant)
         gen = torch.Generator(device='cpu').manual_seed(seed)
         if reference is not None:
             # SD-Turbo img2img needs steps * strength >= 1

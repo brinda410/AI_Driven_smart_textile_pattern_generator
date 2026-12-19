@@ -105,6 +105,7 @@ class TestingConfig(Config):
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
     GENERATOR_BACKEND = 'procedural'
     RATELIMIT_ENABLED = True
+    SYNC_GENERATION = True  # in-memory SQLite cannot be shared safely with a worker thread
 
 
 config = {

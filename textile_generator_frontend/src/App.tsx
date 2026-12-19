@@ -7,13 +7,15 @@ import { Preview } from './components/generator/Preview';
 import { HealthCard } from './components/HealthCard';
 import { Footer } from './components/Footer';
 import { HistoryPanel } from './components/HistoryPanel';
+import { ProductionTools } from './components/generator/ProductionTools';
+import { paletteByName, type Starter } from './data/presets';
 import { LoginPage } from './pages/LoginPage';
 import { useGenerator } from './hooks/useGenerator';
 import { useAuth } from './context/AuthContext';
 import type { PatternId, StyleId } from './types';
 
 function Studio() {
-  const { styles, loading, previewUrl, status, generate } = useGenerator();
+  const { styles, loading, previewUrl, status, generate, show } = useGenerator();
 
   const [prompt, setPrompt] = useState('intricate geometric floral pattern');
   const [style, setStyle] = useState<StyleId>('bandhani');
@@ -31,6 +33,15 @@ function Studio() {
   const onStyle = (s: StyleId) => {
     setStyle(s);
     setPattern(null);
+  };
+
+  const onStarter = (s: Starter) => {
+    const pal = paletteByName(s.palette);
+    setPrompt(s.prompt);
+    setStyle(s.style);
+    setPattern(s.pattern);
+    setPrimaryColor(pal.colours[0]);
+    setSecondaryColor(pal.colours[2]);
   };
 
   const onGenerate = () => {
@@ -98,10 +109,20 @@ function Studio() {
                 onGenerate={onGenerate}
                 disableGenerate={!canGenerate}
                 stylesLoaded={styles.length > 0}
+                onStarter={onStarter}
               />
-              <Preview previewUrl={previewUrl} status={status} loading={loading} />
+              <div className="space-y-6">
+                <Preview previewUrl={previewUrl} status={status} loading={loading} />
+                {status?.status === 'completed' && <ProductionTools generation={status} onShow={show} />}
+              </div>
             </div>
-            <HistoryPanel generationStatus={status} />
+            <HistoryPanel
+              generationStatus={status}
+              onSelect={(g) => {
+                show(g);
+                document.getElementById('generator')?.scrollIntoView({ behavior: 'smooth' });
+              }}
+            />
           </div>
         </section>
       </main>
