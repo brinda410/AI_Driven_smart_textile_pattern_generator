@@ -2,6 +2,7 @@
 import base64
 import io
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -491,3 +492,20 @@ def test_cloudflare_false_safety_flag_retries_without_colour_words(monkeypatch):
                                 exact_colours=True)
     assert len(prompts) == 2 and 'colours' not in prompts[1]
     assert meta['model_used'].startswith('flux-1-schnell (Cloudflare)')
+
+
+def test_research_helpers_match_app():
+    """research/seamless_utils.py (used on Kaggle) must behave exactly like the app's helpers."""
+    import importlib.util
+    import torch.nn as nn
+    from app.utils.generator import set_seamless as app_set
+    from app.utils.metrics import seam_score as app_seam
+    spec = importlib.util.spec_from_file_location(
+        'seamless_utils', Path(__file__).resolve().parents[2] / 'research' / 'seamless_utils.py')
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for img in (_busy_tile(), Image.new('RGB', (64, 64), 'red')):
+        assert mod.seam_score(img) == app_seam(img)
+    a, b = nn.Sequential(nn.Conv2d(3, 3, 3), nn.Conv2d(3, 3, 3)), nn.Sequential(nn.Conv2d(3, 3, 3), nn.Conv2d(3, 3, 3))
+    assert mod.set_seamless(a) == app_set(b) == 2
+    assert all(m.padding_mode == 'circular' for m in a) and all(m.padding_mode == 'circular' for m in b)

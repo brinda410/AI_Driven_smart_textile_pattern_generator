@@ -8,7 +8,8 @@ attention layers (~3M parameters here), so it fits a free Kaggle/Colab GPU and t
 ~12 MB file. Training runs with circular padding switched on, the same as inference, so the
 adapter learns textile structure under the exact convolution behaviour that makes tiles seamless.
 
-Kaggle (GPU T4, ~1 h for 2,000 steps):
+Kaggle (GPU T4, ~1 h for 2,000 steps): easiest is research/kaggle_train_lora.ipynb, which runs
+prepare_splits.py, this script and lora_eval.py in one go. By hand:
     !pip install -q diffusers==0.43.0 peft transformers accelerate
     !python train_lora.py --csv all_image_captions.csv --output textile-lora --steps 2000
 
@@ -32,8 +33,8 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'textile_generator_backend'))
-from app.utils.generator import set_seamless  # noqa: E402  (same circular padding as the app)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from seamless_utils import set_seamless  # noqa: E402  (identical to the app's circular padding)
 
 
 def load_rows(csv_path: Path, image_root: Path | None):
