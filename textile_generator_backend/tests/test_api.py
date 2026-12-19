@@ -474,3 +474,20 @@ def test_cloudflare_failure_falls_back_and_says_so(monkeypatch):
     img, _, meta = gen.generate('dots', 'bandhani', color_1='#7f1d1d', color_2='#fbbf24')
     assert meta['model_used'] == 'procedural (non-ML fallback)'
     assert '429' in gen.info()['load_error']
+
+
+def test_cloudflare_false_safety_flag_retries_without_colour_words(monkeypatch):
+    from app.utils import cloud_ai
+    from app.utils.generator import TextileGenerator
+    prompts = []
+    def picky(prompt, model, steps=4, timeout=90):
+        prompts.append(prompt)
+        if 'colours' in prompt:
+            raise cloud_ai.FilteredPrompt('Cloudflare AI safety filter: NSFW')
+        return _busy_tile(size=512)
+    monkeypatch.setattr(cloud_ai, 'text_to_image', picky)
+    gen = TextileGenerator(backend='cloudflare')
+    img, _, meta = gen.generate('dotted festive dupatta', 'bandhani', color_1='#7f1d1d', color_2='#fbbf24',
+                                exact_colours=True)
+    assert len(prompts) == 2 and 'colours' not in prompts[1]
+    assert meta['model_used'].startswith('flux-1-schnell (Cloudflare)')

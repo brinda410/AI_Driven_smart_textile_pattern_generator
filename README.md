@@ -11,7 +11,7 @@
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![three.js](https://img.shields.io/badge/three.js-3D-000000?logo=threedotjs&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-74%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-75%20passing-2ea44f)
 ![Vulnerabilities](https://img.shields.io/badge/known%20vulnerabilities-0-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -36,8 +36,9 @@ Every quality claim below is **measured**, with the scripts and raw data in the 
 | **Seam artefacts** | **2.94 → 1.03** seam score (−65%). Our method wins **20/20** paired runs, **p < 0.00001**. | Same prompt and seed with and without circular padding ([`evaluate.py`](textile_generator_backend/evaluate.py), [results](textile_generator_backend/eval/results.md)) |
 | **Colour accuracy** | CIE ΔE **19.9 → 8.4** (−58%), better in **10/10** designs | Distance from the buyer's requested colours to the design's inks ([quality](textile_generator_backend/eval/quality.md)) |
 | **Prompt fidelity** | CLIP score **32.9** seamless vs **32.0** baseline. Seamless costs nothing. | Independent CLIP ViT-B/32 judge |
+| **Live site (cloud AI)** | FLUX seam score **2.42 → 0.34** after repair, better in **20/20**, **p < 0.00001**. ΔE **21.5 → 10.2** with colour lock. **3.2 s** per design | FLUX.1 schnell on Cloudflare + seam repair ([cloud results](textile_generator_backend/eval/cloud_results.md)) |
 | **Latency** | **~21 s** per design on a laptop CPU, well under 1 s on a GPU | 1-step SD-Turbo, 512×512, float32 |
-| **Quality gates** | **74** automated tests (58 backend + 16 frontend), **0** known vulnerabilities | pytest, Vitest, `pip-audit`, `npm audit` |
+| **Quality gates** | **75** automated tests (59 backend + 16 frontend), **0** known vulnerabilities | pytest, Vitest, `pip-audit`, `npm audit` |
 
 ## Demo
 
@@ -250,6 +251,23 @@ Circular padding won all 20 paired runs. A paired sign-flip permutation test giv
 | Does the design come out in the buyer's colours? | CIE ΔE to the requested colours (lower is better) | Model alone **19.9 ± 4.9** → with exact-colour lock **8.4 ± 2.7**, better in 10/10 |
 | Does seamless tiling hurt prompt fidelity? | CLIP score (higher is better) | Zero padding **32.0 ± 2.8**, circular **32.9 ± 1.8**, circular + lock **32.5 ± 1.9** |
 
+### Live-site mode: FLUX on Cloudflare + seam repair
+
+`python evaluate.py --cloud --seeds 4`, on 20 designs (same prompts and palettes as above). FLUX has no circular padding, so every tile goes through seam repair (image quilting), then colour lock.
+
+| Style | Raw FLUX | After seam repair + colour lock | Calmest interior line of the raw image |
+|---|---|---|---|
+| Bandhani | 2.09 ± 0.65 | 0.24 ± 0.16 | 0.32 ± 0.22 |
+| Batik | 2.08 ± 0.76 | 0.53 ± 0.23 | 0.61 ± 0.15 |
+| Ikat | 3.00 ± 1.49 | 0.44 ± 0.12 | 0.52 ± 0.15 |
+| Block print | 2.58 ± 1.70 | 0.21 ± 0.10 | 0.27 ± 0.10 |
+| Paisley | 2.36 ± 1.57 | 0.30 ± 0.14 | 0.34 ± 0.14 |
+| **All (20)** | **2.42 ± 1.22** | **0.34 ± 0.19** | **0.41 ± 0.19** |
+
+The repair lowered the seam score in **20/20** designs (paired sign-flip permutation test, p < 0.00001). Colour lock lowered ΔE in 18/20 designs, from **21.5 ± 14.5 to 10.2 ± 5.0**. The API call takes **3.2 s** and the repair **57 ms** on CPU.
+
+**How to read the scores below 1.0.** The repair moves the wrap-around edge onto the calmest interior column and row, and those lines naturally step less than the image average. The last column is that floor, the best a perfect repair can reach. So the repaired numbers mean "as smooth as the image's own calmest line", not "smoother than the image", and the two methods' seam scores aren't directly comparable. **Known weakness:** designs built on long straight grid lines (tiled squares, borders) can show a slightly misaligned line where the repair cuts across them. The seam score doesn't catch this, but it's visible in the 2×2 repeats in [`cloud_tiling_comparison.jpg`](textile_generator_backend/eval/cloud_tiling_comparison.jpg). Circular padding has no such issue, which is why it stays the research method.
+
 ## Security (OWASP Top 10)
 
 | Risk | What is done |
@@ -306,7 +324,7 @@ The model (`stabilityai/sd-turbo`, about 2.6 GB) downloads once on the first gen
 **Tests:**
 
 ```bash
-cd textile_generator_backend && python -m pytest -q     # 58 tests
+cd textile_generator_backend && python -m pytest -q     # 59 tests
 cd textile_generator_frontend && npm test               # 16 tests
 ```
 
@@ -372,7 +390,7 @@ once to install dependencies.
 │   │                        textile_tools.py (separation, colourways, repeats, colour lock)
 │   │                        learning.py (Thompson sampling) · metrics.py (seam score)
 │   │                        clip_score.py (independent CLIP judge)
-│   ├── tests/               58 pytest tests
+│   ├── tests/               59 pytest tests
 │   ├── eval/                measured results (Markdown + CSV + images)
 │   └── evaluate.py          seam ablation and quality evaluation
 ├── textile_generator_frontend/
@@ -396,6 +414,7 @@ once to install dependencies.
 - **GPU fine-tuning.** The LoRA hasn't had a full GPU run yet; next is training it and re-running the evaluation before and after.
 - **Human evaluation.** Quality is measured automatically (seam, ΔE, CLIP). A blind study with designers is the next step.
 - **Scale.** One generation runs at a time with SQLite on a single node. Multiple workers would need a job queue (for example Redis + RQ) and Postgres.
+- **Seam repair on grids.** On the live site, designs built on long straight grid lines can show a slightly misaligned line where the repair cuts. A hosted model that supports circular padding, or a repair that detects the repeat period, would remove it.
 - **CPU latency.** About 21 s per design on a laptop CPU, and HD ×2 takes about 3 minutes. On a GPU these take under a second and a few seconds.
 - **Licence.** SD-Turbo weights are under Stability AI's own licence (free for research and non-commercial use). Check its terms before any commercial use.
 

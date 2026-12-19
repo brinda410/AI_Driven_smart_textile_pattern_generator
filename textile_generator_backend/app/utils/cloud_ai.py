@@ -18,6 +18,11 @@ class CloudAIError(RuntimeError):
     pass
 
 
+class FilteredPrompt(CloudAIError):
+    """Cloudflare's safety filter rejected the prompt. It sometimes flags harmless colour words
+    (e.g. "maroon and saffron colours"), so callers retry without them."""
+
+
 def configured() -> bool:
     return bool(os.getenv('CF_ACCOUNT_ID') and os.getenv('CF_API_TOKEN'))
 
@@ -35,6 +40,8 @@ def text_to_image(prompt: str, model: str = DEFAULT_MODEL, steps: int = 4, timeo
             ctype, body = resp.headers.get('Content-Type', ''), resp.read()
     except urllib.error.HTTPError as e:
         detail = e.read()[:300].decode('utf-8', 'replace')
+        if 'NSFW' in detail:
+            raise FilteredPrompt(f'Cloudflare AI safety filter: {detail}') from None
         raise CloudAIError(f'Cloudflare AI HTTP {e.code}: {detail}') from None
     except urllib.error.URLError as e:
         raise CloudAIError(f'Cloudflare AI unreachable: {e.reason}') from None

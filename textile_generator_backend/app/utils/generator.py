@@ -187,7 +187,12 @@ class TextileGenerator:
         from app.utils import cloud_ai
         try:
             full_prompt = build_prompt(prompt, style, pattern, color_1, color_2, variant)
-            image = cloud_ai.text_to_image(full_prompt, self.model_id, steps=max(4, steps))
+            try:
+                image = cloud_ai.text_to_image(full_prompt, self.model_id, steps=max(4, steps))
+            except cloud_ai.FilteredPrompt:
+                # The hosted safety filter sometimes flags harmless colour words; colour lock restores them.
+                image = cloud_ai.text_to_image(build_prompt(prompt, style, pattern, variant=variant),
+                                               self.model_id, steps=max(4, steps))
             image = image.resize((size, size), Image.LANCZOS)
             model_used = f'{self.model_id.split("/")[-1]} (Cloudflare)'
             if seamless:

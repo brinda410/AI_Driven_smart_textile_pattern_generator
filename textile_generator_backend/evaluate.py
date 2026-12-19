@@ -6,6 +6,8 @@ padding (ours). Seam score is measured on each (see app/utils/metrics.py).
 
     python evaluate.py --seeds 3            # writes eval/results.md, eval/results.csv, eval/tiling_comparison.jpg
     python evaluate.py --quality --seeds 2  # colour accuracy (Delta-E) and CLIP prompt match -> eval/quality.md
+    python evaluate.py --cloud --seeds 4    # live-site mode: FLUX on Cloudflare + seam repair -> eval/cloud_results.md
+                                            # (needs CF_ACCOUNT_ID and CF_API_TOKEN; one free-tier call per design)
 """
 import argparse
 import csv
@@ -45,10 +47,13 @@ def main():
     ap.add_argument('--steps', type=int, default=1)
     ap.add_argument('--model', default='stabilityai/sd-turbo')
     ap.add_argument('--quality', action='store_true', help='colour accuracy + CLIP prompt match instead of the seam ablation')
+    ap.add_argument('--cloud', action='store_true', help='evaluate the live-site mode: FLUX on Cloudflare + seam repair')
     args = ap.parse_args()
     OUT.mkdir(exist_ok=True)
     if args.quality:
         return quality(args)
+    if args.cloud:
+        return cloud(args)
 
     gen = TextileGenerator(args.model, 'diffusion')
     gen.load()
@@ -172,6 +177,106 @@ def quality(args):
              f'(paired, {len(rows)} prompt/seed pairs).']
     (OUT / 'quality.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     print('\n'.join(lines))
+
+
+def _calmest_line_score(img: Image.Image) -> float:
+    """Seam score of the image's own calmest interior column/row (the lines the repair can choose).
+    This is the floor a perfect repair could reach, so read the repaired score against it."""
+    import numpy as np
+    a = np.asarray(img.convert('RGB'), dtype=np.float32)
+    h, w, _ = a.shape
+    dx, dy = np.abs(np.diff(a, axis=1)), np.abs(np.diff(a, axis=0))
+    interior = np.concatenate([dx.ravel(), dy.ravel()]).mean()
+    gx, gy = dx.mean(axis=(0, 2)), dy.mean(axis=(1, 2))
+    kx = int(np.argmin(gx[int(w * 0.35):int(w * 0.65)])) + int(w * 0.35)
+    ky = int(np.argmin(gy[int(h * 0.35):int(h * 0.65)])) + int(h * 0.35)
+    line = np.concatenate([dx[:, kx].ravel(), dy[ky].ravel()]).mean()
+    return round(float(line / interior), 3)
+
+
+def cloud(args):
+    """The live site's generator: FLUX.1 schnell on Cloudflare Workers AI has no circular padding, so each
+    tile goes through seam repair (image quilting) and then exact-colour lock. Same prompts and palettes
+    as the SD-Turbo runs; one API call per design (the hosted model takes no seed)."""
+    import os
+    import numpy as np
+    from dotenv import load_dotenv
+    from app.utils import cloud_ai
+    from app.utils.generator import build_prompt
+    from app.utils.seamless import make_seamless
+    from app.utils.textile_tools import colour_error, lock_palette
+
+    load_dotenv(Path(__file__).parent / '.env')
+    model = os.getenv('CF_MODEL', cloud_ai.DEFAULT_MODEL)
+    rows, examples = [], {}
+    for style, prompt in PROMPTS.items():
+        c1, c2 = PALETTE_FOR[style]
+        for i in range(args.seeds):
+            t = time.perf_counter()
+            try:
+                raw = cloud_ai.text_to_image(build_prompt(prompt, style, None, c1, c2), model, steps=4)
+            except cloud_ai.FilteredPrompt:  # same retry as the app: drop the colour words
+                raw = cloud_ai.text_to_image(build_prompt(prompt, style), model, steps=4)
+            t_gen = time.perf_counter() - t
+            raw = raw.resize((512, 512), Image.LANCZOS)
+            t = time.perf_counter()
+            fixed = make_seamless(raw)
+            t_fix = time.perf_counter() - t
+            locked = lock_palette(fixed, c1, c2)
+            rows.append({'style': style, 'sample': i, 'seam_raw': seam_score(raw),
+                         'seam_calmest_line': _calmest_line_score(raw), 'seam_repaired': seam_score(fixed),
+                         'seam_final': seam_score(locked), 'delta_e_raw': round(colour_error(raw, [c1, c2]), 2),
+                         'delta_e_locked': round(colour_error(locked, [c1, c2]), 2),
+                         'api_ms': int(t_gen * 1000), 'repair_ms': int(t_fix * 1000)})
+            if i == 0:
+                examples[style] = (raw, locked)
+            print(rows[-1])
+    with open(OUT / 'cloud_results.csv', 'w', newline='') as f:
+        w = csv.DictWriter(f, fieldnames=rows[0].keys())
+        w.writeheader()
+        w.writerows(rows)
+
+    def ms(key, style=None):
+        v = np.array([r[key] for r in rows if style is None or r['style'] == style], dtype=float)
+        return f'{v.mean():.2f} ± {(v.std(ddof=1) if len(v) > 1 else 0):.2f}'
+    raw_s = np.array([r['seam_raw'] for r in rows]); fin_s = np.array([r['seam_final'] for r in rows])
+    d = raw_s - fin_s
+    flips = np.random.default_rng(0).choice([-1, 1], size=(100_000, len(d)))
+    p = float(((flips * d).mean(1) >= d.mean()).mean())
+    de_raw = np.array([r['delta_e_raw'] for r in rows]); de_lock = np.array([r['delta_e_locked'] for r in rows])
+    n = len(rows)
+    lines = [f'# Live-site mode: {model} on Cloudflare Workers AI + seam repair ({args.seeds} designs/style, {n} total)',
+             '', 'Seam score: lower is better; about 1.0 means the wrap-around edge is as smooth as an average '
+             'interior step, above 1.5 a line shows when the tile repeats.', '',
+             '| Style | Raw FLUX | After seam repair + colour lock | Calmest interior line of the raw image |',
+             '|---|---|---|---|']
+    for style in list(PROMPTS) + [None]:
+        name = f'**All ({n})**' if style is None else style
+        lines.append(f'| {name} | {ms("seam_raw", style)} | {ms("seam_final", style)} | {ms("seam_calmest_line", style)} |')
+    lines += ['', f'Seam repair lowered the seam score in **{int((d > 0).sum())}/{n}** designs. Paired sign-flip '
+              f'permutation test, 100,000 permutations: p {"< 0.00001" if p == 0 else f"= {p:.5f}"}.', '',
+              'How to read the last column: the repair moves the wrap-around edge onto the calmest interior column '
+              'and row, whose step is naturally below the image average. That line is the floor a perfect repair '
+              'can reach, so the repaired scores below 1.0 mean "as smooth as that interior line", not "smoother '
+              'than the image". Check the 2×2 repeats in `cloud_tiling_comparison.jpg` as well.', '',
+              '## Colour accuracy', '',
+              '| | FLUX only (colour words in prompt) | With exact-colour lock |', '|---|---|---|',
+              f'| ΔE (CIE76) | {ms("delta_e_raw")} | {ms("delta_e_locked")} |', '',
+              f'Colour lock lowered ΔE in **{int((de_lock < de_raw).sum())}/{n}** designs.', '',
+              f'Time: {np.mean([r["api_ms"] for r in rows]) / 1000:.1f} s per design for the API call, '
+              f'{np.mean([r["repair_ms"] for r in rows]):.0f} ms for seam repair on CPU.']
+    (OUT / 'cloud_results.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    print('\n'.join(lines))
+
+    cell = 512
+    sheet = Image.new('RGB', (cell * 2, cell * len(PROMPTS) + 40), 'white')
+    dr = ImageDraw.Draw(sheet)
+    dr.text((cell // 2 - 50, 12), 'Raw FLUX (2x2 repeat)', fill='black')
+    dr.text((cell + cell // 2 - 90, 12), 'Seam repair + colour lock (2x2 repeat)', fill='black')
+    for i, style in enumerate(PROMPTS):
+        for j, img in enumerate(examples[style]):
+            sheet.paste(tile(img), (j * cell, 40 + i * cell))
+    sheet.save(OUT / 'cloud_tiling_comparison.jpg', quality=85)
 
 
 if __name__ == '__main__':
