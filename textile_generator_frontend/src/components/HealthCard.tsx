@@ -14,6 +14,7 @@ export function HealthCard() {
   }, []);
 
   const diffusion = health?.backend === 'diffusion';
+  const cloud = health?.backend === 'cloudflare';
   const model = stats.find((s) => s.model !== 'procedural (non-ML fallback)') ?? stats[0];
   const chip = 'px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-800';
 
@@ -33,7 +34,9 @@ export function HealthCard() {
               ? 'API unreachable'
               : !health
                 ? 'Checking...'
-                : diffusion
+                : cloud
+                  ? `${health.model_id?.split('/').pop()} on Cloudflare GPUs · seam repair${health.model_loaded ? '' : ' · not configured'}`
+                  : diffusion
                   ? `${health.model_id} · ${health.model_loaded ? `loaded on ${health.device.toUpperCase()}` : 'loads on first generation'}`
                   : 'Lite demo: this free server has no room for the AI model, so a fast non-AI renderer draws the style in your colours (the prompt is not used). The AI model runs on the full deployment or locally.'}
           </p>

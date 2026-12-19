@@ -86,9 +86,12 @@ def set_seamless(module, enabled: bool = True) -> int:
 
 class TextileGenerator:
     def __init__(self, model_id: str = 'stabilityai/sd-turbo', backend: str = 'diffusion'):
-        self.model_id = model_id
         self.backend = backend
-        self.device = 'cpu'
+        if backend == 'cloudflare':
+            from app.utils import cloud_ai
+            model_id = os.getenv('CF_MODEL', cloud_ai.DEFAULT_MODEL)
+        self.model_id = model_id
+        self.device = 'cloudflare-gpu' if backend == 'cloudflare' else 'cpu'
         self.txt2img = None
         self.img2img = None
         self.load_error = None
@@ -100,8 +103,13 @@ class TextileGenerator:
         return self.txt2img is not None
 
     def info(self) -> dict:
-        return {'backend': self.backend, 'model_id': self.model_id if self.backend == 'diffusion' else None,
-                'model_loaded': self.loaded, 'device': self.device, 'load_error': self.load_error,
+        if self.backend == 'cloudflare':
+            from app.utils import cloud_ai
+            ready = cloud_ai.configured()
+        else:
+            ready = self.loaded
+        return {'backend': self.backend, 'model_id': self.model_id if self.backend != 'procedural' else None,
+                'model_loaded': ready, 'device': self.device, 'load_error': self.load_error,
                 'lora': self.lora}
 
     def load(self):
@@ -135,6 +143,14 @@ class TextileGenerator:
         seed = int(np.random.randint(0, 2**31 - 1)) if seed is None else int(seed)
         start = time.perf_counter()
 
+        if self.backend == 'cloudflare':
+            image, model_used = self._cloud(prompt, style, pattern, color_1, color_2, seed, steps, size, seamless,
+                                            variant, exact_colours)
+            meta = {'model_used': model_used, 'device': self.device if 'Cloudflare' in model_used else 'cpu',
+                    'gen_time_ms': int((time.perf_counter() - start) * 1000),
+                    'steps': max(4, steps) if 'Cloudflare' in model_used else 0}
+            return image, seed, meta
+
         with self._lock:  # one generation at a time; the model is not re-entrant
             if self.backend == 'diffusion' and not self.loaded:
                 try:
@@ -164,6 +180,31 @@ class TextileGenerator:
         meta = {'model_used': model_used, 'device': self.device if self.loaded else 'cpu',
                 'gen_time_ms': int((time.perf_counter() - start) * 1000), 'steps': steps if self.loaded else 0}
         return image, seed, meta
+
+    def _cloud(self, prompt, style, pattern, color_1, color_2, seed, steps, size, seamless, variant, exact_colours):
+        """FLUX on Cloudflare's GPUs, then seam repair (the hosted model has no circular padding).
+        The hosted model takes no seed, so a seed cannot reproduce a cloud design exactly."""
+        from app.utils import cloud_ai
+        try:
+            full_prompt = build_prompt(prompt, style, pattern, color_1, color_2, variant)
+            image = cloud_ai.text_to_image(full_prompt, self.model_id, steps=max(4, steps))
+            image = image.resize((size, size), Image.LANCZOS)
+            model_used = f'{self.model_id.split("/")[-1]} (Cloudflare)'
+            if seamless:
+                from app.utils.seamless import make_seamless
+                image = make_seamless(image)
+                model_used += ' + seam repair'
+            self.load_error = None
+        except Exception as e:  # quota used up, network down, bad token: fall back, and say so
+            self.load_error = f'{type(e).__name__}: {e}'[:300]
+            logger.warning('Cloud generation failed, using procedural fallback: %s', self.load_error)
+            return render_procedural(prompt, style, pattern, color_1, color_2, seed, size, None), \
+                'procedural (non-ML fallback)'
+        if exact_colours and color_1 and color_2:
+            from app.utils.textile_tools import lock_palette
+            image = lock_palette(image, color_1, color_2)
+            model_used += ' + colour lock'
+        return image, model_used
 
     def _diffuse(self, prompt, style, pattern, color_1, color_2, seed, steps, size, reference, seamless, variant=None):
         import torch
@@ -195,7 +236,7 @@ class TextileGenerator:
                     self.load()
                 except Exception as e:
                     self.load_error = f'{type(e).__name__}: {e}'[:300]
-            if self.loaded:
+            if self.backend == 'diffusion' and self.loaded:
                 import torch
                 set_seamless(self.txt2img.unet, True)
                 set_seamless(self.txt2img.vae, True)

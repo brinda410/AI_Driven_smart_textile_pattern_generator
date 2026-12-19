@@ -49,7 +49,7 @@ class Config:
 
     # Generator: a real diffusion model run locally (no third-party image APIs)
     MODEL_ID = os.getenv('MODEL_ID', 'stabilityai/sd-turbo')
-    GENERATOR_BACKEND = os.getenv('GENERATOR_BACKEND', 'diffusion')  # diffusion | procedural
+    GENERATOR_BACKEND = os.getenv('GENERATOR_BACKEND', 'diffusion')  # diffusion (local SD-Turbo) | cloudflare (FLUX via Workers AI) | procedural
     IMAGE_SIZE = 512
     CLIP_SCORE = os.getenv('CLIP_SCORE', 'true') == 'true'  # score prompt match with CLIP ViT-B/32
     MAX_STEPS = 4

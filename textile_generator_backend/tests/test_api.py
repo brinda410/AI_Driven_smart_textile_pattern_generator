@@ -424,3 +424,53 @@ def test_embedding_host_is_opt_in(monkeypatch):
     r = create_app('testing').test_client().get('/api/health')
     assert 'X-Frame-Options' not in r.headers
     assert "frame-ancestors https://huggingface.co;" in r.headers['Content-Security-Policy']
+
+
+def _busy_tile(seed=3, size=256):
+    rng = np.random.default_rng(seed)
+    base = rng.random((size // 8, size // 8, 3)) * 255
+    img = Image.fromarray(base.astype(np.uint8)).resize((size, size), Image.BICUBIC)
+    a = np.asarray(img, dtype=np.float32)
+    a[:, : size // 2] += 60  # hard step: a visible seam where the tile wraps
+    return Image.fromarray(a.clip(0, 255).astype(np.uint8))
+
+
+def test_seam_repair_removes_a_visible_seam():
+    from app.utils.seamless import make_seamless
+    tile = _busy_tile()
+    assert seam_score(tile) > 1.5
+    fixed = make_seamless(tile)
+    assert fixed.size == tile.size
+    assert seam_score(fixed) < 1.2
+
+
+def test_cloudflare_backend_generates_repairs_and_locks_colours(monkeypatch):
+    from app.utils import cloud_ai
+    from app.utils.generator import TextileGenerator
+    calls = []
+    def fake(prompt, model, steps=4, timeout=90):
+        calls.append(prompt)
+        return _busy_tile(size=1024)
+    monkeypatch.setattr(cloud_ai, 'text_to_image', fake)
+    monkeypatch.setenv('CF_ACCOUNT_ID', 'a' * 32)
+    monkeypatch.setenv('CF_API_TOKEN', 'test-token')
+    gen = TextileGenerator(backend='cloudflare')
+    img, seed, meta = gen.generate('lotus and peacocks', 'paisley', color_1='#3b0764', color_2='#fde68a',
+                                   exact_colours=True)
+    assert img.size == (512, 512)
+    assert 'lotus and peacocks' in calls[0] and 'paisley' in calls[0]
+    assert meta['model_used'] == 'flux-1-schnell (Cloudflare) + seam repair + colour lock'
+    assert seam_score(img) < 1.2
+    assert gen.info()['model_loaded'] is True and gen.info()['backend'] == 'cloudflare'
+
+
+def test_cloudflare_failure_falls_back_and_says_so(monkeypatch):
+    from app.utils import cloud_ai
+    from app.utils.generator import TextileGenerator
+    def broken(*a, **k):
+        raise cloud_ai.CloudAIError('Cloudflare AI HTTP 429: daily allowance used')
+    monkeypatch.setattr(cloud_ai, 'text_to_image', broken)
+    gen = TextileGenerator(backend='cloudflare')
+    img, _, meta = gen.generate('dots', 'bandhani', color_1='#7f1d1d', color_2='#fbbf24')
+    assert meta['model_used'] == 'procedural (non-ML fallback)'
+    assert '429' in gen.info()['load_error']

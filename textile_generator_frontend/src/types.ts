@@ -70,7 +70,7 @@ export interface User {
 
 export interface ApiHealth {
   status: string;
-  backend: 'diffusion' | 'procedural';
+  backend: 'diffusion' | 'cloudflare' | 'procedural';
   model_id: string | null;
   model_loaded: boolean;
   device: string;

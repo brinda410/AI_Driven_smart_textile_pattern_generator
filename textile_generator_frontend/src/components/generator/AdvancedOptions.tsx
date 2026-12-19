@@ -12,10 +12,11 @@ interface Props {
 
 export function AdvancedOptions({ steps, seed, onStepsChange, onSeedChange }: Props) {
   const randomizeSeed = () => onSeedChange(Math.floor(Math.random() * 2147483647));
-  const [ai, setAi] = useState(true);
+  const [backend, setBackend] = useState<'diffusion' | 'cloudflare' | 'procedural'>('diffusion');
   useEffect(() => {
-    getHealth().then((h) => setAi(h.backend === 'diffusion')).catch(() => undefined);
+    getHealth().then((h) => setBackend(h.backend)).catch(() => undefined);
   }, []);
+  const ai = backend !== 'procedural';
 
   return (
     <Disclosure>
@@ -29,10 +30,12 @@ export function AdvancedOptions({ steps, seed, onStepsChange, onSeedChange }: Pr
             <div className="rounded-xl bg-slate-100 dark:bg-slate-900/60 p-2.5 border border-slate-200 dark:border-slate-800">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-slate-500">Model:</span>
-                <span className="font-mono font-bold text-primary-600 dark:text-primary-400">{ai ? 'SD-Turbo + circular padding' : 'Procedural (lite demo)'}</span>
+                <span className="font-mono font-bold text-primary-600 dark:text-primary-400">{backend === 'cloudflare' ? 'FLUX.1 schnell + seam repair' : ai ? 'SD-Turbo + circular padding' : 'Procedural (lite demo)'}</span>
               </div>
               <p className="text-[10px] text-slate-400 mt-0.5">
-                {ai
+                {backend === 'cloudflare'
+                  ? 'FLUX.1 schnell on Cloudflare GPUs (free tier), about 3 s per design. The hosted model has no circular padding, so each tile is made seamless by image quilting and the seam score is measured. The hosted model takes no seed.'
+                  : ai
                   ? 'Distilled diffusion, 1-4 steps, 512×512, runs locally. Every UNet and VAE convolution wraps around the tile edges so the pattern repeats without a seam.'
                   : 'This server is too small for the AI model, so a fast non-AI renderer draws the style in your colours. It ignores the prompt, steps and design direction.'}
               </p>

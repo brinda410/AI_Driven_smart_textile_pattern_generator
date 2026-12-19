@@ -11,7 +11,7 @@
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![three.js](https://img.shields.io/badge/three.js-3D-000000?logo=threedotjs&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-71%20passing-2ea44f)
+![Tests](https://img.shields.io/badge/tests-74%20passing-2ea44f)
 ![Vulnerabilities](https://img.shields.io/badge/known%20vulnerabilities-0-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
@@ -19,7 +19,7 @@
 
 [![Live demo](https://img.shields.io/badge/Live%20demo-smart--textile.onrender.com-46E3B7?logo=render&logoColor=white&style=for-the-badge)](https://smart-textile.onrender.com)
 
-<sub>Free hosting: the first visit can take about a minute to wake the server. Click <b>Try it instantly as a guest</b>. The free plan runs the labelled non-AI renderer (512 MB of RAM). For the full SD-Turbo model, run locally or share it with <code>run_public.bat</code> (see Deployment).<br>Full AI demo (while the author's laptop is on): <a href="https://removal-marrow-glove.ngrok-free.dev">removal-marrow-glove.ngrok-free.dev</a></sub>
+<sub>Free hosting: the first visit can take about a minute to wake the server. Click <b>Try it instantly as a guest</b>. The live site generates with <b>FLUX.1 schnell on Cloudflare's GPUs</b> (free tier, about 3 s per design) plus seam repair; the research model, SD-Turbo with circular padding, runs locally or via <code>run_public.bat</code> (see Deployment).</sub>
 
 ![Studio](docs/images/studio.jpg)
 
@@ -37,7 +37,7 @@ Every quality claim below is **measured**, with the scripts and raw data in the 
 | **Colour accuracy** | CIE ΔE **19.9 → 8.4** (−58%), better in **10/10** designs | Distance from the buyer's requested colours to the design's inks ([quality](textile_generator_backend/eval/quality.md)) |
 | **Prompt fidelity** | CLIP score **32.9** seamless vs **32.0** baseline. Seamless costs nothing. | Independent CLIP ViT-B/32 judge |
 | **Latency** | **~21 s** per design on a laptop CPU, well under 1 s on a GPU | 1-step SD-Turbo, 512×512, float32 |
-| **Quality gates** | **71** automated tests (55 backend + 16 frontend), **0** known vulnerabilities | pytest, Vitest, `pip-audit`, `npm audit` |
+| **Quality gates** | **74** automated tests (58 backend + 16 frontend), **0** known vulnerabilities | pytest, Vitest, `pip-audit`, `npm audit` |
 
 ## Demo
 
@@ -306,7 +306,7 @@ The model (`stabilityai/sd-turbo`, about 2.6 GB) downloads once on the first gen
 **Tests:**
 
 ```bash
-cd textile_generator_backend && python -m pytest -q     # 55 tests
+cd textile_generator_backend && python -m pytest -q     # 58 tests
 cd textile_generator_frontend && npm test               # 16 tests
 ```
 
@@ -340,9 +340,11 @@ One container: a Node stage builds the React app, and the Python stage serves it
 2. Click **Apply**. Render builds the Dockerfile, generates `SECRET_KEY` and `JWT_SECRET_KEY`, and sets `TRUSTED_PROXIES=1`.
 3. Open `https://<service-name>.onrender.com`.
 
-> **The free plan has 512 MB of RAM**, and SD-Turbo needs about 4 GB. So the free blueprint runs the **procedural renderer** (non-ML, clearly labelled). All production tools, 3D views, auth and history work normally.
+> **The free plan has 512 MB of RAM**, and SD-Turbo needs about 4 GB. So the live site sends generation to **FLUX.1 schnell on Cloudflare Workers AI** (`GENERATOR_BACKEND=cloudflare`), which has a free daily allowance and needs no card. Set `CF_ACCOUNT_ID` and `CF_API_TOKEN` (a token with the Workers AI template) in the service's Environment.
 >
-> For the full AI model, switch the service to an instance with at least 4 GB of RAM and set `GENERATOR_BACKEND=diffusion` and `CLIP_SCORE=true`.
+> FLUX has no circular padding, so each tile goes through **seam repair** (`app/utils/seamless.py`). The tile is shifted so its new edges are the calmest interior column and row, then the old edges are covered by the original image, cut along minimum-error paths (image quilting, Efros & Freeman 2001). In a 5-style check, raw FLUX tiles scored 1.8 to 2.9 and repaired tiles 0.2 to 0.7, with no visible seam in 2×2 repeats. Because the shift picks the calmest line, the score flatters the repair a little, so look at the repeat too. If the allowance runs out or the token is missing, generation falls back to the labelled procedural renderer.
+>
+> On an instance with at least 4 GB of RAM you can instead run the research model itself: `GENERATOR_BACKEND=diffusion` and `CLIP_SCORE=true`.
 >
 > Free services sleep after 15 minutes without traffic, so the first visit after that takes about a minute. There's no persistent disk on the free plan, so accounts reset on each deploy.
 
@@ -359,13 +361,6 @@ One-time setup: `winget install --id Ngrok.Ngrok -e`, then `ngrok config add-aut
 dashboard. Put your own free dev domain in `DOMAIN=` at the top of `run_public.bat`, and run `run_project.bat`
 once to install dependencies.
 
-### Hugging Face Spaces (full AI, needs PRO)
-
-Docker Spaces on free CPU now need a PRO subscription. `deploy/huggingface/` holds a ready Space build: it bakes
-SD-Turbo and CLIP into the image, listens on 7860, and turns on guest login. It also allows embedding by
-huggingface.co only (`FRAME_ANCESTORS`, `COOKIE_SAMESITE=None`). Upload the repository with those two files
-at the root, and add `SECRET_KEY` and `JWT_SECRET_KEY` as Space secrets.
-
 ## Project structure
 
 ```
@@ -377,7 +372,7 @@ at the root, and add `SECRET_KEY` and `JWT_SECRET_KEY` as Space secrets.
 │   │                        textile_tools.py (separation, colourways, repeats, colour lock)
 │   │                        learning.py (Thompson sampling) · metrics.py (seam score)
 │   │                        clip_score.py (independent CLIP judge)
-│   ├── tests/               55 pytest tests
+│   ├── tests/               58 pytest tests
 │   ├── eval/                measured results (Markdown + CSV + images)
 │   └── evaluate.py          seam ablation and quality evaluation
 ├── textile_generator_frontend/
