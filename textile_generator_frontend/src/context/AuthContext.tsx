@@ -8,6 +8,7 @@ interface AuthContextValue {
   ready: boolean;
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string) => Promise<void>;
+  demo: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -36,13 +37,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     toast.success('Account created');
   }, []);
 
+  const demo = useCallback(async () => {
+    setUser(await api.demoLogin());
+    toast.success('Guest studio ready');
+  }, []);
+
   const logout = useCallback(async () => {
     await api.logout().catch(() => undefined);
     setUser(null);
     toast.success('Logged out');
   }, []);
 
-  const value = useMemo(() => ({ user, ready, login, register, logout }), [user, ready, login, register, logout]);
+  const value = useMemo(() => ({ user, ready, login, register, demo, logout }), [user, ready, login, register, demo, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

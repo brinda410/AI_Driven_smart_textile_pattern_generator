@@ -56,6 +56,9 @@ export async function login(username: string, password: string): Promise<User> {
 export async function register(username: string, email: string, password: string): Promise<void> {
   await api.post('/api/register', { username, email, password });
 }
+export async function demoLogin(): Promise<User> {
+  return (await api.post('/api/demo')).data.user;
+}
 export async function logout(): Promise<void> {
   await api.post('/api/logout');
 }

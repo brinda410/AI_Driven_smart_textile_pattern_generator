@@ -35,7 +35,7 @@ export function HealthCard() {
                 ? 'Checking...'
                 : diffusion
                   ? `${health.model_id} · ${health.model_loaded ? `loaded on ${health.device.toUpperCase()}` : 'loads on first generation'}`
-                  : 'Procedural mode (no ML model)'}
+                  : 'Lite demo: this free server has no room for the AI model, so a fast non-AI renderer draws the style in your colours (the prompt is not used). The AI model runs on the full deployment or locally.'}
           </p>
         </div>
       </div>

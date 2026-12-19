@@ -75,9 +75,17 @@ def create_app(config_name=None):
     app.register_blueprint(auth_bp)
     app.register_blueprint(generation_bp)
 
+    # FRAME_ANCESTORS lets one named host embed the app (e.g. https://huggingface.co); default: nobody.
+    headers = dict(SECURITY_HEADERS)
+    ancestors = os.getenv('FRAME_ANCESTORS', '').strip()
+    if ancestors:
+        headers.pop('X-Frame-Options')
+        headers['Content-Security-Policy'] = headers['Content-Security-Policy'].replace(
+            "frame-ancestors 'none'", f'frame-ancestors {ancestors}')
+
     @app.after_request
     def _security_headers(resp):
-        for k, v in SECURITY_HEADERS.items():
+        for k, v in headers.items():
             resp.headers.setdefault(k, v)
         if app.config['JWT_COOKIE_SECURE']:
             resp.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
@@ -98,7 +106,7 @@ def create_app(config_name=None):
     @app.route('/api/health')
     def health():
         from app.routes.generation import get_generator
-        return jsonify({'status': 'healthy', **get_generator().info()})
+        return jsonify({'status': 'healthy', 'demo_login': app.config['DEMO_LOGIN'], **get_generator().info()})
 
     # In production the built React app is served from the same origin.
     if FRONTEND_DIST.exists():

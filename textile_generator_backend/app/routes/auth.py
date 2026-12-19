@@ -1,5 +1,6 @@
 import logging
 import re
+import secrets
 
 from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import (create_access_token, get_jwt, get_jwt_identity, jwt_required,
@@ -105,6 +106,22 @@ def login():
     resp = jsonify({'user': user.to_dict()})
     set_access_cookies(resp, create_access_token(identity=str(user.id)))
     return resp
+
+
+@auth_bp.post('/demo')
+@limiter.limit('20 per hour')
+def demo_login():
+    """One-click guest account for the public demo (enabled with DEMO_LOGIN=true)."""
+    if not current_app.config['DEMO_LOGIN']:
+        return jsonify({'error': 'Not found'}), 404
+    user = User(username=f'guest_{secrets.token_hex(4)}', email=f'guest_{secrets.token_hex(6)}@demo.invalid')
+    user.set_password(secrets.token_urlsafe(32))  # random and never shown: the session cookie is the only key
+    db.session.add(user)
+    db.session.commit()
+    audit.info('demo login user=%s ip=%s', user.username, request.remote_addr)
+    resp = jsonify({'user': user.to_dict()})
+    set_access_cookies(resp, create_access_token(identity=str(user.id)))
+    return resp, 201
 
 
 @auth_bp.post('/logout')

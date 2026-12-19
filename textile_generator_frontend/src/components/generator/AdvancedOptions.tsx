@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import { Disclosure } from '@headlessui/react';
+import { getHealth } from '../../services/api';
 import { ChevronDownIcon, ArrowPathIcon } from '@heroicons/react/24/outline';
 
 interface Props {
@@ -10,6 +12,10 @@ interface Props {
 
 export function AdvancedOptions({ steps, seed, onStepsChange, onSeedChange }: Props) {
   const randomizeSeed = () => onSeedChange(Math.floor(Math.random() * 2147483647));
+  const [ai, setAi] = useState(true);
+  useEffect(() => {
+    getHealth().then((h) => setAi(h.backend === 'diffusion')).catch(() => undefined);
+  }, []);
 
   return (
     <Disclosure>
@@ -23,11 +29,12 @@ export function AdvancedOptions({ steps, seed, onStepsChange, onSeedChange }: Pr
             <div className="rounded-xl bg-slate-100 dark:bg-slate-900/60 p-2.5 border border-slate-200 dark:border-slate-800">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-slate-500">Model:</span>
-                <span className="font-mono font-bold text-primary-600 dark:text-primary-400">SD-Turbo + circular padding</span>
+                <span className="font-mono font-bold text-primary-600 dark:text-primary-400">{ai ? 'SD-Turbo + circular padding' : 'Procedural (lite demo)'}</span>
               </div>
               <p className="text-[10px] text-slate-400 mt-0.5">
-                Distilled diffusion, 1-4 steps, 512×512, runs locally. Every UNet and VAE convolution wraps around the
-                tile edges so the pattern repeats without a seam.
+                {ai
+                  ? 'Distilled diffusion, 1-4 steps, 512×512, runs locally. Every UNet and VAE convolution wraps around the tile edges so the pattern repeats without a seam.'
+                  : 'This server is too small for the AI model, so a fast non-AI renderer draws the style in your colours. It ignores the prompt, steps and design direction.'}
               </p>
             </div>
 

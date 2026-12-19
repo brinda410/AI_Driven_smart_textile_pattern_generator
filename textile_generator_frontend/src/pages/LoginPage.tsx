@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { CheckCircleIcon, EyeIcon, EyeSlashIcon, LockClosedIcon } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
+import { getHealth } from '../services/api';
 import { ThemeToggle } from '../components/ThemeToggle';
 
 const RULES: [string, (p: string, u: string) => boolean][] = [
@@ -19,7 +20,7 @@ const inputClass =
   'w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-primary-400 focus:ring-2 focus:ring-primary-500/40 transition';
 
 export function LoginPage() {
-  const { user, ready, login, register } = useAuth();
+  const { user, ready, login, register, demo } = useAuth();
   const navigate = useNavigate();
   const requested = (useLocation().state as { from?: string } | null)?.from;
   // Only allow same-app paths after login (no open redirect).
@@ -31,6 +32,11 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [demoOn, setDemoOn] = useState(false);
+
+  useEffect(() => {
+    getHealth().then((h) => setDemoOn(!!h.demo_login)).catch(() => undefined);
+  }, []);
 
   if (ready && user) return <Navigate to={from} replace />;
 
@@ -49,6 +55,19 @@ export function LoginPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Something went wrong');
       setPassword('');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onDemo = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await demo();
+      navigate(from, { replace: true });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Something went wrong');
     } finally {
       setBusy(false);
     }
@@ -159,7 +178,7 @@ export function LoginPage() {
                     className="absolute inset-y-0 right-0 px-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                     aria-label={showPw ? 'Hide password' : 'Show password'}
                   >
-                    {showPw ? <EyeSlashIcon className="h-4 w-4" /> : <EyeIcon className="h-4 w-4" />}
+                    {showPw ? <EyeIcon className="h-4 w-4" /> : <EyeSlashIcon className="h-4 w-4" />}
                   </button>
                 </div>
               </label>
@@ -186,6 +205,25 @@ export function LoginPage() {
                 {isRegister ? 'Create account' : 'Log in'}
               </button>
             </form>
+
+            {demoOn && (
+              <div className="mt-5">
+                <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider text-slate-400">
+                  <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" /> or <span className="h-px flex-1 bg-slate-200 dark:bg-slate-700" />
+                </div>
+                <button
+                  type="button"
+                  onClick={onDemo}
+                  disabled={busy}
+                  className="mt-4 w-full rounded-2xl border-2 border-primary-200 dark:border-primary-800 py-2.5 text-sm font-bold text-primary-700 dark:text-primary-300 hover:bg-primary-50 dark:hover:bg-primary-900/30 disabled:opacity-60 transition"
+                >
+                  Try it instantly as a guest
+                </button>
+                <p className="mt-2 text-center text-[11px] text-slate-400">
+                  Public demo: accounts and designs are cleared when the server restarts.
+                </p>
+              </div>
+            )}
 
             <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
               {isRegister ? 'Already have an account?' : 'New here?'}{' '}

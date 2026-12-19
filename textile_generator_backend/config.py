@@ -27,7 +27,9 @@ class Config:
     # JWT in httpOnly cookies + CSRF double-submit (OWASP A01/A07)
     JWT_TOKEN_LOCATION = ['cookies']
     JWT_COOKIE_SECURE = os.getenv('COOKIE_SECURE', 'false').lower() == 'true'
-    JWT_COOKIE_SAMESITE = 'Strict'
+    # Strict by default. A host that shows the app inside its own page (Hugging Face Spaces) needs
+    # COOKIE_SAMESITE=None (sent only over HTTPS); CSRF is still blocked by the double-submit token.
+    JWT_COOKIE_SAMESITE = os.getenv('COOKIE_SAMESITE', 'Strict')
     JWT_COOKIE_CSRF_PROTECT = True
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=2)
 
@@ -51,6 +53,8 @@ class Config:
     IMAGE_SIZE = 512
     CLIP_SCORE = os.getenv('CLIP_SCORE', 'true') == 'true'  # score prompt match with CLIP ViT-B/32
     MAX_STEPS = 4
+    # Public demo: one-click guest accounts (hosted disks are wiped on restart, so saved accounts vanish)
+    DEMO_LOGIN = os.getenv('DEMO_LOGIN', 'false').lower() == 'true'
 
     SUPPORTED_STYLES = [
         {'id': 'bandhani', 'name': 'Bandhani', 'description': 'Traditional tie-dye patterns', 'patterns': [

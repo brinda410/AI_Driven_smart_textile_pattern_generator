@@ -399,3 +399,28 @@ def test_hd_doubles_resolution_and_stays_seamless(client):
     assert Image.open(io.BytesIO(client.get(hd['image_url']).data)).size == (1024, 1024)
     assert hd['seam_score'] < 1.5
     assert client.post(f'/api/generations/{hd["id"]}/hd', headers=csrf(client)).status_code == 409
+
+
+def test_demo_login_is_off_by_default(client):
+    assert client.post('/api/demo').status_code == 404
+    assert client.get('/api/health').get_json()['demo_login'] is False
+
+
+def test_demo_login_creates_a_private_guest_session(client):
+    client.application.config['DEMO_LOGIN'] = True
+    r = client.post('/api/demo')
+    assert r.status_code == 201
+    name = r.get_json()['user']['username']
+    assert name.startswith('guest_')
+    assert client.get('/api/me').get_json()['user']['username'] == name
+    other = client.application.test_client()
+    assert other.post('/api/demo').get_json()['user']['username'] != name  # each visitor gets their own account
+
+
+def test_embedding_host_is_opt_in(monkeypatch):
+    plain = create_app('testing').test_client().get('/api/health')
+    assert plain.headers['X-Frame-Options'] == 'DENY'
+    monkeypatch.setenv('FRAME_ANCESTORS', 'https://huggingface.co')
+    r = create_app('testing').test_client().get('/api/health')
+    assert 'X-Frame-Options' not in r.headers
+    assert "frame-ancestors https://huggingface.co;" in r.headers['Content-Security-Policy']

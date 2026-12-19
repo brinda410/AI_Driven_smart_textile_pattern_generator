@@ -133,6 +133,11 @@ export function ProductionTools({ generation, onShow, onTrack }: Props) {
             })}
           </div>
         </div>
+        {generation.model_used?.startsWith('procedural') && (
+          <p className="text-xs rounded-lg bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200 px-2.5 py-1.5">
+            Lite demo renderer: the design direction only changes AI-generated designs.
+          </p>
+        )}
         <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
           Made with the <b className="text-slate-700 dark:text-slate-200">{generation.variant ?? 'default'}</b> design direction.
           Ratings feed a Thompson-sampling learner that picks the direction for the next {generation.style.replace('_', ' ')} design.

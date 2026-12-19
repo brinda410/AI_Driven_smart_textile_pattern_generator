@@ -75,6 +75,7 @@ export interface ApiHealth {
   model_loaded: boolean;
   device: string;
   load_error: string | null;
+  demo_login?: boolean;
 }
 
 export interface ModelStats {

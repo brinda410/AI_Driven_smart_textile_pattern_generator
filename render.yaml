@@ -19,5 +19,7 @@ services:
         value: "1"
       - key: GENERATOR_BACKEND
         value: procedural
+      - key: DEMO_LOGIN
+        value: "true"
       - key: CLIP_SCORE
         value: "false"

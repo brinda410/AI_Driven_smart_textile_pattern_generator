@@ -8,7 +8,7 @@ RUN npm run build
 
 FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 FLASK_ENV=production HOST=0.0.0.0 PORT=8000 \
-    HF_HOME=/data/hf DATABASE_URL=sqlite:////data/textile.db
+    HF_HOME=/data/hf DATABASE_URL=sqlite:////data/textile.db DEMO_LOGIN=true
 WORKDIR /app/textile_generator_backend
 COPY textile_generator_backend/requirements.txt .
 RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
