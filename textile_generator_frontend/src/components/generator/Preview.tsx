@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react';
+import { useEngine } from '../../hooks/useEngine';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowDownTrayIcon,
@@ -23,11 +24,12 @@ interface Props {
 type ViewMode = 'single' | 'grid2x2' | 'grid3x3' | 'seam' | 'fabric3d';
 
 export function Preview({ previewUrl, status, loading }: Props) {
+  const engine = useEngine();
   const [viewMode, setViewMode] = useState<ViewMode>('single');
   const [mockupType, setMockupType] = useState<MockupType>('drape');
 
   const stateLabel = (() => {
-    if (loading) return 'Generating with SD-Turbo...';
+    if (loading) return `Generating with ${engine.name}...`;
     if (status?.status === 'completed') return 'Completed';
     if (status?.status === 'failed') return 'Failed';
     if (status?.status === 'processing') return 'Processing...';
@@ -290,8 +292,8 @@ export function Preview({ previewUrl, status, loading }: Props) {
           <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm grid place-items-center text-white z-20">
             <div className="text-center space-y-3">
               <div className="h-10 w-10 border-3 border-primary-400/30 border-t-primary-400 rounded-full animate-spin mx-auto" />
-              <p className="text-sm font-bold animate-pulse">Running SD-Turbo locally...</p>
-              <p className="text-xs text-slate-400">Denoising with circular padding for a seamless tile</p>
+              <p className="text-sm font-bold animate-pulse">{engine.working}</p>
+              <p className="text-xs text-slate-400">{engine.detail}</p>
             </div>
           </div>
         )}

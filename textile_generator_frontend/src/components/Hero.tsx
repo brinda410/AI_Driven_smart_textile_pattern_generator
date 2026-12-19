@@ -1,7 +1,9 @@
 import { motion } from 'framer-motion';
 import { SparklesIcon } from '@heroicons/react/24/outline';
+import { useEngine } from '../hooks/useEngine';
 
 export function Hero() {
+  const engine = useEngine();
   return (
     <section className="pt-24 pb-12" id="hero">
       <div className="w-full px-4 grid lg:grid-cols-[1.15fr_0.85fr] gap-10 items-center">
@@ -37,7 +39,7 @@ export function Hero() {
             <strong className="text-slate-900 dark:text-white">Ikat</strong>,{' '}
             <strong className="text-slate-900 dark:text-white">Block Print</strong>, and{' '}
             <strong className="text-slate-900 dark:text-white">Paisley</strong> into pixel-perfect, tileable fabrics.
-            Guided by your prompts and image references, powered by <span className="font-semibold text-primary-600 dark:text-primary-400">Stable Diffusion Turbo</span> running locally, with circular padding for truly seamless repeats.
+            Guided by your prompts, powered by <span className="font-semibold text-primary-600 dark:text-primary-400">{engine.tagline}</span>.
           </motion.p>
 
           <motion.div
