@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { ControlPanel } from './components/generator/ControlPanel';
@@ -6,123 +7,96 @@ import { Preview } from './components/generator/Preview';
 import { HealthCard } from './components/HealthCard';
 import { Footer } from './components/Footer';
 import { HistoryPanel } from './components/HistoryPanel';
-import { AuthModal } from './components/AuthModal';
+import { LoginPage } from './pages/LoginPage';
 import { useGenerator } from './hooks/useGenerator';
-import { useTextureGANGenerator } from './hooks/useTextureGANGenerator';
-import { USE_TEXTUREGAN } from './config/apiToggle';
-import { useAuth } from './hooks/useAuth';
-import { ThemeProvider } from './context/ThemeContext';
-import type { StyleId } from './types';
+import { useAuth } from './context/AuthContext';
+import type { PatternId, StyleId } from './types';
 
-function AppContent() {
-  const generator = USE_TEXTUREGAN ? useTextureGANGenerator() : useGenerator();
-  const { styles, loading, previewUrl, status, defaultStyle, generate } = generator;
-  const { token, logout } = useAuth();
+function Studio() {
+  const { styles, loading, previewUrl, status, generate } = useGenerator();
 
   const [prompt, setPrompt] = useState('intricate geometric floral pattern');
   const [style, setStyle] = useState<StyleId>('bandhani');
+  const [pattern, setPattern] = useState<PatternId | null>(null);
   const [primaryColor, setPrimaryColor] = useState('#881337');
   const [secondaryColor, setSecondaryColor] = useState('#F59E0B');
   const [steps, setSteps] = useState(1);
-  const [guidance, setGuidance] = useState(0.0);
   const [seed, setSeed] = useState<number | null>(null);
-  const [imageSize, setImageSize] = useState<number>(1024);
   const [referenceImage, setReferenceImage] = useState<string | null>(null);
-  const [authOpen, setAuthOpen] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
 
-  useEffect(() => {
-    if (defaultStyle) setStyle(defaultStyle);
-  }, [defaultStyle]);
+  const patterns = styles.find((s) => s.id === style)?.patterns ?? [];
+  const canGenerate = prompt.trim().length >= 3 && !loading && styles.length > 0;
 
+  const onStyle = (s: StyleId) => {
+    setStyle(s);
+    setPattern(null);
+  };
+
+  const onGenerate = () => {
+    if (!canGenerate) return;
+    generate({
+      prompt: prompt.trim(),
+      style,
+      pattern: pattern ?? undefined,
+      color_1: primaryColor,
+      color_2: secondaryColor,
+      seed,
+      num_inference_steps: steps,
+      reference_image: referenceImage,
+    });
+  };
+
+  // Keyboard shortcuts: G to generate, / to focus the prompt
+  const onGenerateRef = useRef(onGenerate);
+  onGenerateRef.current = onGenerate;
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      const activeEl = document.activeElement as HTMLElement | null;
-      const isTypingTarget =
-        activeEl?.tagName === 'INPUT' ||
-        activeEl?.tagName === 'TEXTAREA' ||
-        activeEl?.isContentEditable;
-
-      if (e.key === 'g' && !isTypingTarget) {
+      const el = document.activeElement as HTMLElement | null;
+      if (el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA' || el?.tagName === 'SELECT' || el?.isContentEditable) return;
+      if (e.key === 'g') {
         e.preventDefault();
-        onGenerate();
-      }
-      if (e.key === '/' && !isTypingTarget) {
+        onGenerateRef.current();
+      } else if (e.key === '/') {
         e.preventDefault();
         promptRef.current?.focus();
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  });
-
-  function hexToRgb(hex: string): [number, number, number] {
-    const h = hex.replace('#', '');
-    return [parseInt(h.substring(0, 2), 16), parseInt(h.substring(2, 4), 16), parseInt(h.substring(4, 6), 16)];
-  }
-
-  const onGenerate = () => {
-    if (USE_TEXTUREGAN) {
-      generate({
-        prompt,
-        primary_color: hexToRgb(primaryColor),
-        secondary_color: hexToRgb(secondaryColor),
-        seed,
-        num_samples: 1,
-      });
-    } else {
-      const safeSteps = Math.min(steps, 30);
-      generate({
-        prompt,
-        style,
-        color_1: primaryColor,
-        color_2: secondaryColor,
-        seed,
-        num_inference_steps: safeSteps,
-        guidance_scale: guidance,
-        image_size: imageSize,
-        reference_image: referenceImage,
-      });
-    }
-  };
+  }, []);
 
   return (
     <div className="min-h-screen text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 transition-colors">
-      <Header
-        onLogin={() => setAuthOpen(true)}
-        onLogout={logout}
-        token={token}
-      />
+      <Header />
       <main className="pt-16">
         <Hero />
-
-        <section className="py-8" id="generator">
+        <section className="py-8">
           <div className="w-full px-4 space-y-6">
             <HealthCard />
             <div className="grid lg:grid-cols-2 gap-8 items-start">
               <ControlPanel
                 prompt={prompt}
                 style={style}
+                pattern={pattern}
+                patterns={patterns}
                 primaryColor={primaryColor}
                 secondaryColor={secondaryColor}
                 steps={steps}
-                guidance={guidance}
                 seed={seed}
-                imageSize={imageSize}
                 referenceImage={referenceImage}
                 loading={loading}
                 promptRef={promptRef}
                 onPrompt={setPrompt}
-                onStyle={setStyle}
+                onStyle={onStyle}
+                onPattern={setPattern}
                 onPrimary={setPrimaryColor}
                 onSecondary={setSecondaryColor}
                 onSteps={setSteps}
-                onGuidance={setGuidance}
                 onSeed={setSeed}
-                onImageSize={setImageSize}
                 onReferenceImage={setReferenceImage}
                 onGenerate={onGenerate}
-                disableGenerate={!prompt || prompt.length < 3}
+                disableGenerate={!canGenerate}
                 stylesLoaded={styles.length > 0}
               />
               <Preview previewUrl={previewUrl} status={status} loading={loading} />
@@ -132,17 +106,29 @@ function AppContent() {
         </section>
       </main>
       <Footer />
-      <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
     </div>
   );
 }
 
-function App() {
-  return (
-    <ThemeProvider>
-      <AppContent />
-    </ThemeProvider>
-  );
+function RequireAuth({ children }: { children: JSX.Element }) {
+  const { user, ready } = useAuth();
+  const location = useLocation();
+  if (!ready) {
+    return (
+      <div className="min-h-screen grid place-items-center bg-slate-50 dark:bg-slate-950">
+        <span className="h-8 w-8 border-2 border-primary-400/30 border-t-primary-500 rounded-full animate-spin" />
+      </div>
+    );
+  }
+  return user ? children : <Navigate to="/login" replace state={{ from: location.pathname }} />;
 }
 
-export default App;
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/" element={<RequireAuth><Studio /></RequireAuth>} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}

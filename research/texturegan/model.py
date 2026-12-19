@@ -1,10 +1,20 @@
-# model.py
+"""TextureGAN generator (research prototype, not used by the app).
+
+Conditioning = CLIP text embedding (512) + optional CLIP image embedding (512)
++ two RGB colours (6) + noise (256) -> 4x4 seed -> 7 upsampling blocks -> 512x512.
+Trained weights are not included; see the project README for status.
+"""
 import torch
 from torch import nn
 
-# --- Paste your exact Generator class from training here ---
+
 class PeriodicConv2d(nn.Conv2d):
-    def forward(self, x): return super().forward(x)
+    """Conv2d with circular padding, so generated textures tile seamlessly."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault('padding_mode', 'circular')
+        super().__init__(*args, **kwargs)
+
 
 class Generator(nn.Module):
     def __init__(self, text_embed_dim=512, image_embed_dim=512, color_dim=6, latent_dim=256, base_channels=512, image_size=512):
@@ -56,7 +66,6 @@ class Generator(nn.Module):
         x = self.output_conv(x)
         return x
 
-# --- Optional: define a config here for image size, latent dim, etc. ---
 class ModelConfig:
     TEXT_EMBED_DIM = 512
     IMAGE_EMBED_DIM = 512

@@ -30,8 +30,6 @@ export interface GenerationRequest {
   color_2?: string | null;
   seed?: number | null;
   num_inference_steps?: number;
-  guidance_scale?: number;
-  image_size?: number;
   reference_image?: string | null;
 }
 
@@ -40,56 +38,41 @@ export interface GenerationStatus {
   status: 'processing' | 'completed' | 'failed';
   prompt: string;
   style: StyleId;
-  pattern?: PatternId;
+  pattern?: PatternId | null;
   color_1?: string | null;
   color_2?: string | null;
   seed?: number | null;
+  steps?: number | null;
   image_url?: string | null;
   error_message?: string | null;
   created_at?: string;
   completed_at?: string | null;
-  user_id?: number | null;
-  reference_image?: string | null;
-  fid_score?: number;
-  model_checkpoint?: string;
-  latency?: string;
+  // measured on the server for this exact image
+  model_used?: string | null;
+  device?: string | null;
+  gen_time_ms?: number | null;
+  seam_score?: number | null;
+}
+
+export interface User {
+  id: number;
+  username: string;
+  email: string;
+  created_at: string;
 }
 
 export interface ApiHealth {
   status: string;
-  model_loaded?: boolean;
-  database?: string;
+  backend: 'diffusion' | 'procedural';
+  model_id: string | null;
+  model_loaded: boolean;
+  device: string;
+  load_error: string | null;
 }
 
-export interface BenchmarkData {
-  project: {
-    title: string;
-  };
-  specs: {
-    architecture: string;
-    checkpoint: string;
-    dataset_size: number;
-    dataset_classes: Record<string, number>;
-    training_kimg: number;
-    training_hardware: string;
-    training_time: string;
-    inference_latency_gpu: string;
-    inference_latency_cpu: string;
-    fid_score: number;
-    resolution: string;
-  };
-  training_logs: {
-    tick: number;
-    progress: string;
-    observation: string;
-  }[];
-  loss_curves: {
-    early_phase: { kimg: number; d_loss: number; g_loss: number }[];
-    full_run_trend: {
-      initial_loss_range: string;
-      divergence_point: string;
-      peak_d_loss: string;
-      moving_average_trend: string;
-    };
-  };
+export interface ModelStats {
+  model: string;
+  count: number;
+  avg_time_ms: number;
+  avg_seam_score: number | null;
 }

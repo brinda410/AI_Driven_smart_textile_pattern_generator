@@ -9,10 +9,11 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
+    "allowSyntheticDefaultImports": true,
     "noEmit": true,
     "jsx": "react-jsx",
     "strict": true,
-    "types": ["node"],
+    "types": ["vite/client"],
     "baseUrl": "./src"
   },
   "include": ["src"],

@@ -1,4 +1,5 @@
 import { useState, useRef } from 'react';
+import toast from 'react-hot-toast';
 import { PhotoIcon, XMarkIcon, SparklesIcon } from '@heroicons/react/24/outline';
 
 interface Props {
@@ -7,11 +8,27 @@ interface Props {
 }
 
 const sampleReferences = [
-  { label: 'Royal Indigo Batik', url: '/static/bandhani_blue.png' },
-  { label: 'Bandhani Dot Knot', url: '/static/sample_0_bandhani.png' },
-  { label: 'Ikat Chevron Weave', url: '/static/sample_1_ikat.png' },
-  { label: 'Emerald Block Print', url: '/static/bandhani_green.png' },
+  { label: 'Indigo Bandhani', url: '/static/bandhani_blue.jpg' },
+  { label: 'Bandhani Dot Knot', url: '/static/sample_0_bandhani.jpg' },
+  { label: 'Ikat Chevron Weave', url: '/static/sample_1_ikat.jpg' },
+  { label: 'Emerald Bandhani', url: '/static/bandhani_green.jpg' },
 ];
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+// Downscale to the model's 512px working size and re-encode, so we never send
+// the original file (strips metadata, keeps the request small).
+async function toDataUrl(src: string): Promise<string> {
+  const img = new Image();
+  img.src = src;
+  await img.decode();
+  const scale = Math.min(1, 512 / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(img.naturalWidth * scale);
+  canvas.height = Math.round(img.naturalHeight * scale);
+  canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.9);
+}
 
 export function ImageUploader({ referenceImage, onChange }: Props) {
   const [dragActive, setDragActive] = useState(false);
@@ -20,14 +37,19 @@ export function ImageUploader({ referenceImage, onChange }: Props) {
   const handleFiles = (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const file = files[0];
-    if (!file.type.startsWith('image/')) return;
-    
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
-      onChange(dataUrl);
-    };
-    reader.readAsDataURL(file);
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      toast.error('Use a PNG, JPEG or WebP image');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast.error('Image must be under 10 MB');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    toDataUrl(url)
+      .then(onChange)
+      .catch(() => toast.error('Could not read that image'))
+      .finally(() => URL.revokeObjectURL(url));
   };
 
   const handleDrag = (e: React.DragEvent) => {
@@ -125,7 +147,7 @@ export function ImageUploader({ referenceImage, onChange }: Props) {
               <button
                 key={sample.label}
                 type="button"
-                onClick={() => onChange(sample.url)}
+                onClick={() => toDataUrl(sample.url).then(onChange)}
                 className="text-[10px] px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-primary-50 text-slate-600 hover:text-primary-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 transition-all border border-slate-200 dark:border-slate-700"
               >
                 {sample.label}

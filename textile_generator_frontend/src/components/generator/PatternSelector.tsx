@@ -2,8 +2,8 @@ import clsx from 'clsx';
 import type { PatternId, PatternOption } from '../../types';
 
 interface Props {
-  value: PatternId;
-  onChange: (pattern: PatternId) => void;
+  value: PatternId | null;
+  onChange: (pattern: PatternId | null) => void;
   patterns: PatternOption[];
 }
 
@@ -15,8 +15,8 @@ export function PatternSelector({ value, onChange, patterns }: Props) {
         <p className="text-xs text-slate-500 dark:text-slate-400">Select subtype</p>
       </div>
       <select
-        value={value}
-        onChange={(e) => onChange(e.target.value as PatternId)}
+        value={value ?? ''}
+        onChange={(e) => onChange((e.target.value || null) as PatternId | null)}
         className={clsx(
           'w-full rounded-lg border px-4 py-3 transition-all',
           'shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-500',
@@ -24,6 +24,7 @@ export function PatternSelector({ value, onChange, patterns }: Props) {
           'hover:border-slate-300 dark:hover:border-slate-500'
         )}
       >
+        <option value="">Any pattern</option>
         {patterns.map((pattern) => (
           <option key={pattern.id} value={pattern.id}>
             {pattern.name} - {pattern.description}

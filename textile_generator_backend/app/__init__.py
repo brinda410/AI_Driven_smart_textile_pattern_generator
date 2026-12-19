@@ -1,96 +1,128 @@
-from flask import Flask, jsonify
+import logging
+import os
+from pathlib import Path
+
+from flask import Flask, jsonify, send_from_directory
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
-import os
-import logging
-from config import config
-from app.models import db
-from app.routes.auth import auth_bp
-from app.routes.generation import generation_bp
-from app.routes.upscale import upscale_bp
-from app.websocket import socketio
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from werkzeug.exceptions import HTTPException
 
-# Set up logging
-logging.basicConfig(level=logging.INFO)
+from config import config
+
+from app.models import TokenBlocklist, db
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s: %(message)s')
 logger = logging.getLogger(__name__)
+
+limiter = Limiter(key_func=get_remote_address, default_limits=['300 per hour'])
+
+FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / 'textile_generator_frontend' / 'dist'
+
+SECURITY_HEADERS = {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Content-Security-Policy': (
+        "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; "
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    ),
+}
 
 
 def create_app(config_name=None):
-    """Application factory function"""
-    
-    # Determine config
-    if config_name is None:
-        config_name = os.getenv('FLASK_ENV', 'development')
-    
-    if config_name not in config:
-        config_name = 'development'
-    
-    # Create Flask app
-    app = Flask(__name__)
-    app.config.from_object(config[config_name])
+    config_name = config_name or os.getenv('FLASK_ENV', 'development')
+    cfg = config.get(config_name, config['development'])
 
-    # Warn if production secrets are not set
-    if config_name == 'production':
-        secret = app.config.get('SECRET_KEY')
-        jwt_secret = app.config.get('JWT_SECRET_KEY')
-        placeholders = {'replace-with-strong-secret', 'replace-with-strong-jwt-secret', 'dev-secret-key', 'jwt-secret-key'}
-        if not secret or secret in placeholders or not jwt_secret or jwt_secret in placeholders:
-            logger.warning("Production secrets are not set securely. Please set SECRET_KEY and JWT_SECRET_KEY environment variables.")
-    
-    # Initialize extensions
-    CORS(app)
+    app = Flask(__name__, static_folder=None)  # /static/* belongs to the React build
+    app.config.from_object(cfg)
+    if not app.config.get('SECRET_KEY') or not app.config.get('JWT_SECRET_KEY'):
+        raise RuntimeError('SECRET_KEY and JWT_SECRET_KEY must be set (see .env.example)')
+
+    CORS(app, origins=app.config['CORS_ORIGINS'], supports_credentials=True)
     db.init_app(app)
-    JWTManager(app)
-    socketio.init_app(app)
-    
-    # Register blueprints
+    limiter.init_app(app)
+    jwt = JWTManager(app)
+
+    @jwt.token_in_blocklist_loader
+    def _revoked(_header, payload):
+        return db.session.query(TokenBlocklist.id).filter_by(jti=payload['jti']).scalar() is not None
+
+    @jwt.unauthorized_loader
+    @jwt.invalid_token_loader
+    def _unauthorized(reason):
+        return jsonify({'error': 'Authentication required'}), 401
+
+    @jwt.expired_token_loader
+    @jwt.revoked_token_loader
+    def _expired(_header, _payload):
+        return jsonify({'error': 'Session expired, please log in again'}), 401
+
+    from app.routes.auth import auth_bp
+    from app.routes.generation import generation_bp
     app.register_blueprint(auth_bp)
     app.register_blueprint(generation_bp)
-    app.register_blueprint(upscale_bp)
-    
-    # Create uploads folder if it doesn't exist
-    upload_folder = app.config.get('UPLOAD_FOLDER')
-    if upload_folder and not os.path.exists(upload_folder):
-        os.makedirs(upload_folder, exist_ok=True)
-        logger.info(f"Created upload folder: {upload_folder}")
-    
-    # Error handlers
-    @app.errorhandler(404)
-    def not_found(error):
-        return jsonify({'error': 'Not found'}), 404
-    
-    @app.errorhandler(500)
-    def internal_error(error):
+
+    @app.after_request
+    def _security_headers(resp):
+        for k, v in SECURITY_HEADERS.items():
+            resp.headers.setdefault(k, v)
+        if app.config['JWT_COOKIE_SECURE']:
+            resp.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+        resp.headers.pop('Server', None)
+        return resp
+
+    # Never leak stack traces or internals to the client (OWASP A05)
+    @app.errorhandler(HTTPException)
+    def _http_error(e):
+        return jsonify({'error': e.description if e.code < 500 else 'Internal server error'}), e.code
+
+    @app.errorhandler(Exception)
+    def _unhandled(e):
+        logger.exception('Unhandled error')
         db.session.rollback()
         return jsonify({'error': 'Internal server error'}), 500
-    
-    @app.errorhandler(400)
-    def bad_request(error):
-        return jsonify({'error': 'Bad request'}), 400
-    
-    # Root endpoint
-    @app.route('/', methods=['GET'])
-    def index():
-        return jsonify({
-            'message': 'Textile Pattern Generator API',
-            'version': '1.0.0',
-            'status': 'running'
-        }), 200
-    
-    # Health check endpoint
-    @app.route('/api/health', methods=['GET'])
+
+    @app.route('/api/health')
     def health():
-        return jsonify({
-            'status': 'healthy',
-            'message': 'Textile Pattern Generator API operational'
-        }), 200
-    
-    # Database context
+        from app.routes.generation import get_generator
+        return jsonify({'status': 'healthy', **get_generator().info()})
+
+    # In production the built React app is served from the same origin.
+    if FRONTEND_DIST.exists():
+        @app.route('/', defaults={'path': ''})
+        @app.route('/<path:path>')
+        def spa(path):
+            if path.startswith('api/'):
+                return jsonify({'error': 'Not found'}), 404
+            target = FRONTEND_DIST / path
+            if path and target.is_file():
+                return send_from_directory(FRONTEND_DIST, path)
+            return send_from_directory(FRONTEND_DIST, 'index.html')
+
+    Path(app.config['UPLOAD_FOLDER']).mkdir(parents=True, exist_ok=True)
     with app.app_context():
         db.create_all()
-        logger.info("Database tables created")
-    
-    logger.info(f"Flask app created with config: {config_name}")
-    
+        _add_missing_columns()
+
     return app
 
+
+def _add_missing_columns():
+    """Tiny forward-only migration so an existing SQLite DB keeps working."""
+    insp = db.inspect(db.engine)
+    for table in db.metadata.sorted_tables:
+        if not insp.has_table(table.name):
+            continue
+        existing = {c['name'] for c in insp.get_columns(table.name)}
+        for col in table.columns:
+            if col.name not in existing:
+                ddl = f'ALTER TABLE {table.name} ADD COLUMN {col.name} {col.type.compile(db.engine.dialect)}'
+                if col.default is not None and not callable(col.default.arg):
+                    ddl += f' DEFAULT {col.default.arg!r}'
+                db.session.execute(db.text(ddl))
+    db.session.commit()

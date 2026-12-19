@@ -1,138 +1,114 @@
 import os
+import secrets
 from datetime import timedelta
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent
+INSTANCE_DIR = BASE_DIR / 'instance'
+
+
+def _secret(name: str) -> str:
+    """Read a secret from the environment. In development, fall back to a random
+    value persisted in instance/ so it is never hardcoded in source control."""
+    value = os.getenv(name)
+    if value:
+        return value
+    INSTANCE_DIR.mkdir(exist_ok=True)
+    path = INSTANCE_DIR / f'.{name.lower()}'
+    if not path.exists():
+        path.write_text(secrets.token_urlsafe(48))
+    return path.read_text().strip()
+
 
 class Config:
-    """Base configuration"""
-    # Flask
-    SECRET_KEY = os.getenv('SECRET_KEY', 'dev-secret-key')
-    DEBUG = False
-    TESTING = False
-    
-    # JWT
-    JWT_SECRET_KEY = os.getenv('JWT_SECRET_KEY', 'jwt-secret-key')
-    JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=24)
-    
-    # Database
-    DB_HOST = os.getenv('DB_HOST', 'localhost')
-    DB_PORT = os.getenv('DB_PORT', '5432')
-    DB_NAME = os.getenv('DB_NAME', 'textile_generator')
-    DB_USER = os.getenv('DB_USER', 'textile_user')
-    DB_PASS = os.getenv('DB_PASS', 'textile_pass')
-    
-    SQLALCHEMY_DATABASE_URI = f'postgresql://{DB_USER}:{DB_PASS}@{DB_HOST}:{DB_PORT}/{DB_NAME}'
+    SECRET_KEY = None  # set in subclasses
+    JWT_SECRET_KEY = None
+
+    # JWT in httpOnly cookies + CSRF double-submit (OWASP A01/A07)
+    JWT_TOKEN_LOCATION = ['cookies']
+    JWT_COOKIE_SECURE = os.getenv('COOKIE_SECURE', 'false').lower() == 'true'
+    JWT_COOKIE_SAMESITE = 'Strict'
+    JWT_COOKIE_CSRF_PROTECT = True
+    JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=2)
+
+    SQLALCHEMY_DATABASE_URI = os.getenv('DATABASE_URL', f"sqlite:///{INSTANCE_DIR / 'textile_generator.db'}")
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    
-    # Paths
-    UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), 'uploads')
-    MODEL_PATH = os.getenv('MODEL_PATH', '../models')
-    
-    # Generation defaults
-    DEFAULT_STEPS = 1
-    DEFAULT_GUIDANCE = 0.0
+
+    CORS_ORIGINS = [o.strip() for o in os.getenv('CORS_ORIGINS', 'http://localhost:5173').split(',')]
+    MAX_CONTENT_LENGTH = 6 * 1024 * 1024  # request body cap (reference image is base64)
+    MAX_REFERENCE_BYTES = 4 * 1024 * 1024
+
+    RATELIMIT_STORAGE_URI = 'memory://'
+    RATELIMIT_HEADERS_ENABLED = True
+    LOGIN_MAX_FAILURES = 5
+    LOGIN_LOCKOUT = timedelta(minutes=15)
+
+    UPLOAD_FOLDER = str(BASE_DIR / 'uploads')
+
+    # Generator: a real diffusion model run locally (no third-party image APIs)
+    MODEL_ID = os.getenv('MODEL_ID', 'stabilityai/sd-turbo')
+    GENERATOR_BACKEND = os.getenv('GENERATOR_BACKEND', 'diffusion')  # diffusion | procedural
     IMAGE_SIZE = 512
-    IMAGE_FORMAT = 'PNG'
-    
-    # SDXL Model settings
-    SDXL_MODEL_ID = "stabilityai/sdxl-turbo"
-    LORA_ADAPTER_PATH = os.path.join(MODEL_PATH, "adapter_config.json")
-    
-    # Supported styles and patterns
+    MAX_STEPS = 4
+
     SUPPORTED_STYLES = [
-        {
-            "id": "bandhani", 
-            "name": "Bandhani", 
-            "description": "Traditional tie-dye patterns",
-            "patterns": [
-                {"id": "leheriya", "name": "Leheriya", "description": "Diagonal wavy lines"},
-                {"id": "shikari", "name": "Shikari", "description": "Hunting pattern"},
-                {"id": "mothra", "name": "Mothra", "description": "Circular motifs"},
-                {"id": "rajasthani_tie", "name": "Rajasthani Tie", "description": "Traditional tie variations"},
-                {"id": "mandala", "name": "Mandala", "description": "Circular mandala design"},
-            ]
-        },
-        {
-            "id": "batik", 
-            "name": "Batik", 
-            "description": "Wax-resist dyeing technique",
-            "patterns": [
-                {"id": "geometric_batik", "name": "Geometric", "description": "Geometric wax patterns"},
-                {"id": "floral_batik", "name": "Floral", "description": "Floral wax designs"},
-                {"id": "traditional_batik", "name": "Traditional", "description": "Traditional Indonesian batik"},
-                {"id": "wax_resist", "name": "Wax Resist", "description": "Contemporary wax resist"},
-                {"id": "crackle", "name": "Crackle", "description": "Crackle effect pattern"},
-            ]
-        },
-        {
-            "id": "ikat", 
-            "name": "Ikat", 
-            "description": "Resist-dyed textile patterns",
-            "patterns": [
-                {"id": "striped_ikat", "name": "Striped", "description": "Striped ikat pattern"},
-                {"id": "diamond_ikat", "name": "Diamond", "description": "Diamond shaped motifs"},
-                {"id": "blurred_motif", "name": "Blurred Motif", "description": "Characteristic blurred edges"},
-                {"id": "traditional_ikat", "name": "Traditional", "description": "Traditional ikat weave"},
-                {"id": "woven_pattern", "name": "Woven Pattern", "description": "Woven ikat patterns"},
-            ]
-        },
-        {
-            "id": "block_print",
-            "name": "Block Print",
-            "description": "Hand-carved wooden block stamped motifs",
-            "patterns": [
-                {"id": "jaipuri_floral", "name": "Jaipuri Floral", "description": "Delicate botanical block prints"},
-                {"id": "ajrakh_star", "name": "Ajrakh Star", "description": "Geometric stellar block print"},
-                {"id": "buta_stamp", "name": "Buta Stamp", "description": "Traditional floral buta repeat"},
-                {"id": "geometric_lattice", "name": "Geometric Lattice", "description": "Interlocking lattice jaal"},
-            ]
-        },
-        {
-            "id": "paisley",
-            "name": "Paisley",
-            "description": "Curved teardrop kalka motifs and swirls",
-            "patterns": [
-                {"id": "royal_paisley", "name": "Royal Paisley", "description": "Ornate Kashmiri kalka teardrop"},
-                {"id": "floral_buta", "name": "Floral Buta", "description": "Floral paisley bouquet"},
-                {"id": "zardozi_swirl", "name": "Zardozi Swirl", "description": "Intricate swirling borders"},
-            ]
-        },
+        {'id': 'bandhani', 'name': 'Bandhani', 'description': 'Traditional tie-dye patterns', 'patterns': [
+            {'id': 'leheriya', 'name': 'Leheriya', 'description': 'Diagonal wavy lines'},
+            {'id': 'shikari', 'name': 'Shikari', 'description': 'Hunting pattern'},
+            {'id': 'mothra', 'name': 'Mothra', 'description': 'Circular motifs'},
+            {'id': 'rajasthani_tie', 'name': 'Rajasthani Tie', 'description': 'Traditional tie variations'},
+            {'id': 'mandala', 'name': 'Mandala', 'description': 'Circular mandala design'},
+        ]},
+        {'id': 'batik', 'name': 'Batik', 'description': 'Wax-resist dyeing technique', 'patterns': [
+            {'id': 'geometric_batik', 'name': 'Geometric', 'description': 'Geometric wax patterns'},
+            {'id': 'floral_batik', 'name': 'Floral', 'description': 'Floral wax designs'},
+            {'id': 'traditional_batik', 'name': 'Traditional', 'description': 'Traditional Indonesian batik'},
+            {'id': 'wax_resist', 'name': 'Wax Resist', 'description': 'Contemporary wax resist'},
+            {'id': 'crackle', 'name': 'Crackle', 'description': 'Crackle effect pattern'},
+        ]},
+        {'id': 'ikat', 'name': 'Ikat', 'description': 'Resist-dyed textile patterns', 'patterns': [
+            {'id': 'striped_ikat', 'name': 'Striped', 'description': 'Striped ikat pattern'},
+            {'id': 'diamond_ikat', 'name': 'Diamond', 'description': 'Diamond shaped motifs'},
+            {'id': 'blurred_motif', 'name': 'Blurred Motif', 'description': 'Characteristic blurred edges'},
+            {'id': 'traditional_ikat', 'name': 'Traditional', 'description': 'Traditional ikat weave'},
+            {'id': 'woven_pattern', 'name': 'Woven Pattern', 'description': 'Woven ikat patterns'},
+        ]},
+        {'id': 'block_print', 'name': 'Block Print', 'description': 'Hand-carved wooden block stamped motifs', 'patterns': [
+            {'id': 'jaipuri_floral', 'name': 'Jaipuri Floral', 'description': 'Delicate botanical block prints'},
+            {'id': 'ajrakh_star', 'name': 'Ajrakh Star', 'description': 'Geometric stellar block print'},
+            {'id': 'buta_stamp', 'name': 'Buta Stamp', 'description': 'Traditional floral buta repeat'},
+            {'id': 'geometric_lattice', 'name': 'Geometric Lattice', 'description': 'Interlocking lattice jaal'},
+        ]},
+        {'id': 'paisley', 'name': 'Paisley', 'description': 'Curved teardrop kalka motifs and swirls', 'patterns': [
+            {'id': 'royal_paisley', 'name': 'Royal Paisley', 'description': 'Ornate Kashmiri kalka teardrop'},
+            {'id': 'floral_buta', 'name': 'Floral Buta', 'description': 'Floral paisley bouquet'},
+            {'id': 'zardozi_swirl', 'name': 'Zardozi Swirl', 'description': 'Intricate swirling borders'},
+        ]},
     ]
-
-    # StyleGAN2-ADA Settings
-    STYLEGAN_SNAPSHOT = "network-snapshot-000480.pkl"
-    ESTIMATED_FID = 18.42
-    TRAINED_KIMG = 2000
-    DATASET_IMAGE_COUNT = 1108
-
 
 
 class DevelopmentConfig(Config):
-    """Development configuration"""
-    DEBUG = True
-    JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=24)
-    
-    # Use SQLite for easy development (no PostgreSQL setup needed)
-    SQLALCHEMY_DATABASE_URI = 'sqlite:///textile_generator.db'
+    SECRET_KEY = _secret('SECRET_KEY')
+    JWT_SECRET_KEY = _secret('JWT_SECRET_KEY')
 
 
 class ProductionConfig(Config):
-    """Production configuration"""
-    DEBUG = False
-    # Strong secrets should be supplied via environment in real deployments
-    SECRET_KEY = os.getenv('SECRET_KEY', 'replace-with-strong-secret')
-    JWT_SECRET_KEY = os.getenv('JWT_SECRET_KEY', 'replace-with-strong-jwt-secret')
-    REQUIRE_STRONG_SECRETS = True
+    JWT_COOKIE_SECURE = os.getenv('COOKIE_SECURE', 'true').lower() == 'true'  # HTTPS only
+    SECRET_KEY = os.getenv('SECRET_KEY')
+    JWT_SECRET_KEY = os.getenv('JWT_SECRET_KEY')
 
 
 class TestingConfig(Config):
-    """Testing configuration"""
     TESTING = True
+    SECRET_KEY = 'test-secret-key-test-secret-key-test-secret-key'
+    JWT_SECRET_KEY = 'test-jwt-secret-test-jwt-secret-test-jwt-secret'
     SQLALCHEMY_DATABASE_URI = 'sqlite:///:memory:'
-    JWT_ACCESS_TOKEN_EXPIRES = timedelta(seconds=5)
+    GENERATOR_BACKEND = 'procedural'
+    RATELIMIT_ENABLED = True
 
 
 config = {
     'development': DevelopmentConfig,
     'production': ProductionConfig,
     'testing': TestingConfig,
-    'default': DevelopmentConfig
 }

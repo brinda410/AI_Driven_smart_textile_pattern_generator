@@ -1,28 +1,24 @@
-﻿@echo off
-title Smart Textile AI Pattern Studio Launcher
-echo ========================================================
-echo   Starting Smart Textile AI Pattern Studio
-echo ========================================================
-echo.
+@echo off
+title Smart Textile - AI Pattern Studio
+cd /d "%~dp0"
 
-echo Starting Flask Backend on http://localhost:8000 ...
-if exist "%~dp0textile_generator_backend\.venv\Scripts\python.exe" (
-    start "Backend Server (Flask API)" cmd /k "cd /d "%~dp0textile_generator_backend" && .venv\Scripts\python.exe app.py"
-) else (
-    start "Backend Server (Flask API)" cmd /k "cd /d "%~dp0textile_generator_backend" && venv\Scripts\python.exe app.py"
+if not exist "textile_generator_backend\.venv\Scripts\python.exe" (
+  echo [setup] Creating Python environment...
+  py -3.11 -m venv textile_generator_backend\.venv || goto :error
+  textile_generator_backend\.venv\Scripts\python -m pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu || goto :error
+  textile_generator_backend\.venv\Scripts\python -m pip install -r textile_generator_backend\requirements.txt || goto :error
+)
+if not exist "textile_generator_frontend\node_modules" (
+  echo [setup] Installing frontend packages...
+  call npm --prefix textile_generator_frontend ci || goto :error
 )
 
-echo Waiting 3 seconds for backend to initialize...
-timeout /t 3 /nobreak >nul
+start "Smart Textile API" cmd /k "cd /d textile_generator_backend && .venv\Scripts\python app.py"
+start "Smart Textile UI" cmd /k "cd /d textile_generator_frontend && npm run dev"
+timeout /t 4 /nobreak >nul
+start http://localhost:5173
+exit /b 0
 
-echo Starting Vite Frontend on http://localhost:5173 ...
-start "Frontend Server (React Vite)" cmd /k "cd /d "%~dp0textile_generator_frontend" && npm run dev"
-
-echo.
-echo ========================================================
-echo   Both servers are starting in separate windows!
-echo   Frontend App: http://localhost:5173
-echo   Backend API:  http://localhost:8000
-echo ========================================================
-echo.
+:error
+echo Setup failed. See the messages above.
 pause

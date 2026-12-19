@@ -4,30 +4,30 @@ import { ImageUploader } from './ImageUploader';
 import { ColorPicker } from './ColorPicker';
 import { PromptInput } from './PromptInput';
 import { AdvancedOptions } from './AdvancedOptions';
+import { PatternSelector } from './PatternSelector';
 import { motion } from 'framer-motion';
 import { SparklesIcon, BoltIcon } from '@heroicons/react/24/solid';
-import type { StyleId } from '../../types';
+import type { PatternId, PatternOption, StyleId } from '../../types';
 
 interface Props {
   prompt: string;
   style: StyleId;
+  pattern: PatternId | null;
+  patterns: PatternOption[];
   primaryColor: string;
   secondaryColor: string;
   steps: number;
-  guidance: number;
   seed: number | null;
-  imageSize: number;
   referenceImage: string | null;
   loading: boolean;
   promptRef: RefObject<HTMLTextAreaElement>;
   onPrompt: (v: string) => void;
   onStyle: (v: StyleId) => void;
+  onPattern: (v: PatternId | null) => void;
   onPrimary: (v: string) => void;
   onSecondary: (v: string) => void;
   onSteps: (v: number) => void;
-  onGuidance: (v: number) => void;
   onSeed: (v: number | null) => void;
-  onImageSize: (v: number) => void;
   onReferenceImage: (v: string | null) => void;
   onGenerate: () => void;
   disableGenerate?: boolean;
@@ -46,22 +46,21 @@ export function ControlPanel(props: Props) {
   const {
     prompt,
     style,
+    pattern,
+    patterns,
     primaryColor,
     secondaryColor,
     steps,
-    guidance,
     seed,
-    imageSize,
     referenceImage,
     loading,
     onPrompt,
     onStyle,
+    onPattern,
     onPrimary,
     onSecondary,
     onSteps,
-    onGuidance,
     onSeed,
-    onImageSize,
     onReferenceImage,
     onGenerate,
     disableGenerate,
@@ -82,12 +81,13 @@ export function ControlPanel(props: Props) {
           </h2>
         </div>
         <span className="px-3 py-1 rounded-full bg-primary-50 dark:bg-primary-950/60 border border-primary-200 dark:border-primary-800 text-primary-700 dark:text-primary-300 text-xs font-bold">
-          {imageSize}&times;{imageSize} seamless
+          512&times;512 seamless
         </span>
       </div>
 
       {/* 1. Style Selection (Figure 5.4-5.5) */}
       <StyleSelector value={style} onChange={onStyle} />
+      {patterns.length > 0 && <PatternSelector value={pattern} onChange={onPattern} patterns={patterns} />}
 
       {/* 2. Reference Image Upload (Figure 5.7) */}
       <ImageUploader referenceImage={referenceImage} onChange={onReferenceImage} />
@@ -119,16 +119,12 @@ export function ControlPanel(props: Props) {
         onSecondaryChange={onSecondary}
       />
 
-      {/* 5. Advanced Options & Checkpoint Selection */}
+      {/* 5. Advanced Options */}
       <AdvancedOptions
         steps={steps}
-        guidance={guidance}
         seed={seed}
-        imageSize={imageSize}
         onStepsChange={onSteps}
-        onGuidanceChange={onGuidance}
         onSeedChange={onSeed}
-        onImageSizeChange={onImageSize}
       />
 
       {/* 6. Generate CTA Button */}
@@ -154,8 +150,8 @@ export function ControlPanel(props: Props) {
           )}
         </motion.button>
         <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-1">
-          <span>Inference: ~0.8s GPU / 3.2s CPU fallback</span>
-          <span>Checkpoint: snapshot-000480.pkl</span>
+          <span>{steps} denoising step{steps > 1 ? 's' : ''} · seed {seed ?? 'random'}</span>
+          <span>Press G to generate</span>
         </div>
       </div>
     </div>

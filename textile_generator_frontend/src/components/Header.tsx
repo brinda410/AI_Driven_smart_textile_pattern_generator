@@ -1,15 +1,17 @@
 import { Disclosure } from '@headlessui/react';
 import { Bars3Icon, XMarkIcon } from '@heroicons/react/24/outline';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useEffect, useState } from 'react';
 import { ThemeToggle } from './ThemeToggle';
+import { useAuth } from '../context/AuthContext';
+import { getHealth } from '../services/api';
 
-interface Props {
-  onLogin: () => void;
-  onLogout: () => void;
-  token: string | null;
-}
-
-export function Header({ onLogin, onLogout, token }: Props) {
+export function Header() {
+  const { user, logout } = useAuth();
+  const [healthy, setHealthy] = useState<boolean | null>(null);
+  useEffect(() => {
+    getHealth().then(() => setHealthy(true)).catch(() => setHealthy(false));
+  }, []);
   return (
     <Disclosure as="header" className="fixed top-0 inset-x-0 z-50">
       {({ open }) => (
@@ -17,9 +19,7 @@ export function Header({ onLogin, onLogout, token }: Props) {
           <div className="glass rounded-2xl px-4 py-3 flex items-center justify-between shadow-sm border border-slate-200/60 dark:border-slate-800/80">
             {/* Logo */}
             <a href="#" className="flex items-center gap-2.5">
-              <span className="h-9 w-9 rounded-xl bg-gradient-to-br from-primary-500 via-secondary-500 to-accent-500 shadow-md flex items-center justify-center text-white font-black text-sm">
-                ST
-              </span>
+              <img src="/favicon.svg" alt="" className="h-9 w-9 rounded-xl shadow-md" />
               <div className="leading-tight">
                 <p className="text-xs font-semibold text-primary-600 dark:text-primary-400">AI Textile</p>
                 <p className="text-base font-black text-slate-900 dark:text-slate-100">Pattern Studio</p>
@@ -38,34 +38,19 @@ export function Header({ onLogin, onLogout, token }: Props) {
 
             {/* Status & Auth buttons */}
             <div className="hidden md:flex items-center gap-3">
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800/60 text-[11px] font-semibold">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                Backend: Healthy
+              <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${healthy === false ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800/60' : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800/60'}`}>
+                <span className={`h-2 w-2 rounded-full ${healthy === false ? 'bg-amber-500' : 'bg-emerald-500 animate-pulse'}`} />
+                Backend: {healthy === null ? 'Checking' : healthy ? 'Healthy' : 'Offline'}
               </div>
               <ThemeToggle />
-              {token ? (
+              {user && (
                 <>
-                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Signed in</span>
+                  <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">@{user.username}</span>
                   <button
-                    onClick={onLogout}
-                    className="text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-rose-500 transition-colors"
+                    onClick={logout}
+                    className="text-xs font-bold px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-rose-500 hover:border-rose-300 transition-all"
                   >
                     Log out
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    onClick={onLogin}
-                    className="text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-primary-600 transition-colors"
-                  >
-                    Log in
-                  </button>
-                  <button
-                    onClick={onLogin}
-                    className="text-xs font-bold px-3.5 py-2 rounded-xl bg-gradient-to-r from-primary-500 to-secondary-500 text-white shadow-md shadow-primary-500/25 hover:shadow-lg transition-all"
-                  >
-                    Get started
                   </button>
                 </>
               )}
@@ -92,22 +77,10 @@ export function Header({ onLogin, onLogout, token }: Props) {
                     History
                   </Disclosure.Button>
                   <div className="border-t border-slate-200 dark:border-slate-700 pt-3 flex flex-col gap-2">
-                    {token ? (
-                      <button className="text-left px-3 py-2 rounded-xl hover:bg-slate-100" onClick={onLogout}>
-                        Log out
+                    {user && (
+                      <button className="text-left px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800" onClick={logout}>
+                        Log out @{user.username}
                       </button>
-                    ) : (
-                      <>
-                        <button className="text-left px-3 py-2 rounded-xl hover:bg-slate-100" onClick={onLogin}>
-                          Log in
-                        </button>
-                        <button
-                          onClick={onLogin}
-                          className="px-3 py-2.5 rounded-xl bg-gradient-to-r from-primary-500 to-secondary-500 text-white shadow-md text-center font-bold text-xs"
-                        >
-                          Get started
-                        </button>
-                      </>
                     )}
                   </div>
                 </div>

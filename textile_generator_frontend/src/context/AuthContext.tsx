@@ -1,64 +1,48 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { login as apiLogin, register as apiRegister } from '../services/api';
 import toast from 'react-hot-toast';
+import * as api from '../services/api';
+import type { User } from '../types';
 
 interface AuthContextValue {
-  token: string | null;
-  loading: boolean;
+  user: User | null;
+  ready: boolean;
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [token, setToken] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [ready, setReady] = useState(false);
 
+  // The session lives in an httpOnly cookie, so ask the server who we are.
   useEffect(() => {
-    const stored = localStorage.getItem('token');
-    if (stored) setToken(stored);
+    api.me().then(setUser).catch(() => setUser(null)).finally(() => setReady(true));
+    const onExpired = () => setUser(null);
+    window.addEventListener('auth:expired', onExpired);
+    return () => window.removeEventListener('auth:expired', onExpired);
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
-    setLoading(true);
-    try {
-      const accessToken = await apiLogin(username, password);
-      localStorage.setItem('token', accessToken);
-      setToken(accessToken);
-      toast.success('Logged in');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Login failed';
-      toast.error(message);
-      throw error;
-    } finally {
-      setLoading(false);
-    }
+    setUser(await api.login(username, password));
+    toast.success('Welcome back');
   }, []);
 
   const register = useCallback(async (username: string, email: string, password: string) => {
-    setLoading(true);
-    try {
-      await apiRegister(username, email, password);
-      toast.success('Account created, please log in');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Registration failed';
-      toast.error(message);
-      throw error;
-    } finally {
-      setLoading(false);
-    }
+    await api.register(username, email, password);
+    setUser(await api.login(username, password));
+    toast.success('Account created');
   }, []);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem('token');
-    setToken(null);
+  const logout = useCallback(async () => {
+    await api.logout().catch(() => undefined);
+    setUser(null);
     toast.success('Logged out');
   }, []);
 
-  const value = useMemo(() => ({ token, loading, login, register, logout }), [token, loading, login, register, logout]);
-
+  const value = useMemo(() => ({ user, ready, login, register, logout }), [user, ready, login, register, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

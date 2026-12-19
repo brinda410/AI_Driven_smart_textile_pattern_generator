@@ -37,7 +37,7 @@ export function Hero() {
             <strong className="text-slate-900 dark:text-white">Ikat</strong>,{' '}
             <strong className="text-slate-900 dark:text-white">Block Print</strong>, and{' '}
             <strong className="text-slate-900 dark:text-white">Paisley</strong> into pixel-perfect, tileable fabrics.
-            Guided by your prompts and image references, powered by <span className="font-semibold text-primary-600 dark:text-primary-400">StyleGAN2-ADA</span> with adaptive discriminator augmentation.
+            Guided by your prompts and image references, powered by <span className="font-semibold text-primary-600 dark:text-primary-400">Stable Diffusion Turbo</span> running locally, with circular padding for truly seamless repeats.
           </motion.p>
 
           <motion.div
@@ -62,16 +62,16 @@ export function Hero() {
 
           <div className="flex flex-wrap gap-2.5 text-xs font-semibold">
             <span className="px-3 py-1 rounded-full bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300 border border-primary-200 dark:border-primary-800/60">
-              Tileable 1024×1024
+              Tileable 512×512
             </span>
             <span className="px-3 py-1 rounded-full bg-secondary-50 dark:bg-secondary-950/40 text-secondary-700 dark:text-secondary-300 border border-secondary-200 dark:border-secondary-800/60">
               5 Curated Styles
             </span>
             <span className="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/60">
-              GPU-ready (0.8s)
+              Runs on CPU or GPU
             </span>
             <span className="px-3 py-1 rounded-full bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800/60">
-              StyleGAN2-ADA
+              Measured seam score
             </span>
           </div>
         </div>
@@ -86,10 +86,10 @@ export function Hero() {
           <div className="card-surface rounded-3xl p-5 overflow-hidden bg-white/80 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xl">
             <div className="grid grid-cols-2 gap-3">
               {[
-                { key: 'bandhani', label: 'Bandhani Tie-Dye', img: '/static/bandhani_blue.png' },
-                { key: 'batik', label: 'Batik Wax Resist', img: '/static/sample_0_bandhani.png' },
-                { key: 'ikat', label: 'Ikat Chevron Weave', img: '/static/sample_1_ikat.png' },
-                { key: 'block', label: 'Block Print Stamp', img: '/static/bandhani_green.png' },
+                { key: 'indigo', label: 'Bandhani · Indigo', img: '/static/bandhani_blue.jpg' },
+                { key: 'classic', label: 'Bandhani · Classic', img: '/static/sample_0_bandhani.jpg' },
+                { key: 'ikat', label: 'Ikat Chevron Weave', img: '/static/sample_1_ikat.jpg' },
+                { key: 'emerald', label: 'Bandhani · Emerald', img: '/static/bandhani_green.jpg' },
               ].map((item) => (
                 <div
                   key={item.key}
@@ -111,8 +111,8 @@ export function Hero() {
               ))}
             </div>
             <div className="mt-3.5 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span>Live generated samples &bull; StyleGAN2-ADA</span>
-              <span className="text-primary-600 dark:text-primary-400 font-semibold font-mono">1,108 Dataset Images</span>
+              <span>Example patterns</span>
+              <span className="text-primary-600 dark:text-primary-400 font-semibold font-mono">4,065 captioned dataset images</span>
             </div>
           </div>
         </motion.div>

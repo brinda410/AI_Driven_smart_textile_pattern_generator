@@ -17,11 +17,12 @@ export const PromptInput = forwardRef<HTMLTextAreaElement, Props>(({ value, onCh
           ref={ref}
           value={value}
           onChange={(e) => onChange(e.target.value)}
+          maxLength={300}
           placeholder="e.g., intricate paisley with gold filigree and midnight blue background"
           className="w-full rounded-xl border border-slate-200 bg-white/90 px-4 py-3 text-sm text-slate-800 shadow-sm focus:border-primary-300 focus:ring-2 focus:ring-primary-500"
           rows={3}
         />
-        <div className="absolute right-3 bottom-3 text-xs text-slate-400">{value.length}/320</div>
+        <div className="absolute right-3 bottom-3 text-xs text-slate-400">{value.length}/300</div>
       </div>
     </div>
   );

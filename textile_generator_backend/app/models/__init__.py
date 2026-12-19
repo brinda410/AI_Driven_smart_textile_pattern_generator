@@ -1,80 +1,88 @@
+from datetime import datetime, timezone
+
 from flask_sqlalchemy import SQLAlchemy
-from datetime import datetime
-from werkzeug.security import generate_password_hash, check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 db = SQLAlchemy()
 
 
+def utcnow():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 class User(db.Model):
-    """User model for authentication"""
     __tablename__ = 'users'
-    
+
     id = db.Column(db.Integer, primary_key=True)
-    username = db.Column(db.String(80), unique=True, nullable=False, index=True)
-    email = db.Column(db.String(120), unique=True, nullable=False, index=True)
+    username = db.Column(db.String(32), unique=True, nullable=False, index=True)
+    email = db.Column(db.String(254), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
-    
-    # Relationship
+    created_at = db.Column(db.DateTime, default=utcnow)
+    failed_logins = db.Column(db.Integer, default=0, nullable=False)
+    locked_until = db.Column(db.DateTime, nullable=True)
+
     generations = db.relationship('Generation', backref='user', lazy='dynamic', cascade='all, delete-orphan')
-    
+
     def set_password(self, password):
-        """Hash and set password"""
-        self.password_hash = generate_password_hash(password)
-    
+        self.password_hash = generate_password_hash(password)  # scrypt (Werkzeug 3 default)
+
     def check_password(self, password):
-        """Check if provided password matches hash"""
         return check_password_hash(self.password_hash, password)
-    
+
     def to_dict(self):
-        """Convert user to dictionary"""
-        return {
-            'id': self.id,
-            'username': self.username,
-            'email': self.email,
-            'created_at': self.created_at.isoformat()
-        }
-    
-    def __repr__(self):
-        return f'<User {self.username}>'
+        return {'id': self.id, 'username': self.username, 'email': self.email,
+                'created_at': self.created_at.isoformat()}
 
 
 class Generation(db.Model):
-    """Model for storing textile generation records"""
     __tablename__ = 'generations'
-    
+
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)  # nullable for guest users
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
     prompt = db.Column(db.Text, nullable=False)
-    style = db.Column(db.String(50), nullable=False)  # bandhani, ikat, block_print, paisley
-    color_1 = db.Column(db.String(50), nullable=True)
-    color_2 = db.Column(db.String(50), nullable=True)
+    style = db.Column(db.String(50), nullable=False)
+    pattern = db.Column(db.String(50), nullable=True)
+    color_1 = db.Column(db.String(7), nullable=True)
+    color_2 = db.Column(db.String(7), nullable=True)
     seed = db.Column(db.Integer, nullable=True)
-    image_path = db.Column(db.String(255), nullable=True)  # filename only
-    status = db.Column(db.String(20), default='pending')  # pending, processing, completed, failed
+    steps = db.Column(db.Integer, nullable=True)
+    image_path = db.Column(db.String(255), nullable=True)
+    status = db.Column(db.String(20), default='processing')
     error_message = db.Column(db.Text, nullable=True)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow, index=True)
+    created_at = db.Column(db.DateTime, default=utcnow, index=True)
     completed_at = db.Column(db.DateTime, nullable=True)
-    
-    def to_dict(self, include_path=False):
-        """Convert generation to dictionary"""
-        data = {
+    # Measured, not claimed: filled in from the actual run
+    model_used = db.Column(db.String(100), nullable=True)
+    device = db.Column(db.String(10), nullable=True)
+    gen_time_ms = db.Column(db.Integer, nullable=True)
+    seam_score = db.Column(db.Float, nullable=True)
+
+    def to_dict(self):
+        return {
             'id': self.id,
-            'user_id': self.user_id,
             'prompt': self.prompt,
             'style': self.style,
+            'pattern': self.pattern,
             'color_1': self.color_1,
             'color_2': self.color_2,
             'seed': self.seed,
+            'steps': self.steps,
             'status': self.status,
+            'error_message': self.error_message,
             'created_at': self.created_at.isoformat(),
             'completed_at': self.completed_at.isoformat() if self.completed_at else None,
+            'image_url': f'/api/images/{self.image_path}' if self.image_path else None,
+            'model_used': self.model_used,
+            'device': self.device,
+            'gen_time_ms': self.gen_time_ms,
+            'seam_score': self.seam_score,
         }
-        if include_path and self.image_path:
-            data['image_url'] = f'/api/images/{self.image_path}'
-        if self.error_message:
-            data['error_message'] = self.error_message
-        return data
-    
-    def __repr__(self):
-        return f'<Generation {self.id} - {self.status}>'
+
+
+class TokenBlocklist(db.Model):
+    """Revoked JWT ids, so logout really ends the session."""
+    __tablename__ = 'token_blocklist'
+
+    id = db.Column(db.Integer, primary_key=True)
+    jti = db.Column(db.String(36), unique=True, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=utcnow)

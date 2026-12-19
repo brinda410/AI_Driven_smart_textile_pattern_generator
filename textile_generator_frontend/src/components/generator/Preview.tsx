@@ -2,9 +2,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ArrowDownTrayIcon,
-  Squares2X2Icon,
   EyeIcon,
-  SparklesIcon,
   CubeIcon,
   CheckBadgeIcon,
   ClipboardDocumentIcon,
@@ -26,40 +24,50 @@ export function Preview({ previewUrl, status, loading }: Props) {
   const [mockupType, setMockupType] = useState<MockupType>('drape');
 
   const stateLabel = (() => {
-    if (loading) return 'Synthesizing with StyleGAN2-ADA...';
+    if (loading) return 'Generating with SD-Turbo...';
     if (status?.status === 'completed') return 'Completed';
     if (status?.status === 'failed') return 'Failed';
     if (status?.status === 'processing') return 'Processing...';
-    return 'Ready to generate';
+    return 'Sample pattern · ready to generate';
   })();
 
-  const currentImg = previewUrl || '/static/bandhani_blue.png';
+  const currentImg = previewUrl || '/static/bandhani_blue.jpg';
 
-  const downloadImage = (format: 'png' | 'jpg') => {
-    if (!currentImg) return;
+  const isResult = Boolean(previewUrl);
+  const seamOk = status?.seam_score != null && status.seam_score < 1.5;
+
+  const downloadImage = async (format: 'png' | 'jpg') => {
+    const img = new Image();
+    img.src = currentImg;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
     const a = document.createElement('a');
-    a.href = currentImg;
-    a.download = `smart_textile_${status?.style || 'pattern'}_seed_${status?.seed || 'sample'}.${format}`;
-    document.body.appendChild(a);
+    a.href = canvas.toDataURL(format === 'png' ? 'image/png' : 'image/jpeg', 0.92);
+    a.download = `smart_textile_${status?.style || 'pattern'}_seed_${status?.seed ?? 'sample'}.${format}`;
     a.click();
-    document.body.removeChild(a);
     toast.success(`Downloaded as ${format.toUpperCase()}`);
   };
 
   const exportCADPackage = () => {
+    if (!status || !isResult) return toast.error('Generate a pattern first');
     const cadSpecs = {
       project: 'Smart Textile Pattern Studio',
-      model: 'StyleGAN2-ADA (network-snapshot-000480.pkl)',
-      style: status?.style || 'bandhani',
-      seed: status?.seed || 123456,
-      fid_score: 18.42,
-      seamless_tiling: '100% periodic boundary condition',
-      resolution: '1024x1024 px @ 300 DPI ready',
-      color_separation: {
-        primary: status?.color_1 || '#881337',
-        secondary: status?.color_2 || '#F59E0B',
-      },
-      export_timestamp: new Date().toISOString(),
+      prompt: status.prompt,
+      style: status.style,
+      pattern: status.pattern ?? null,
+      seed: status.seed,
+      steps: status.steps,
+      model: status.model_used,
+      device: status.device,
+      generation_time_ms: status.gen_time_ms,
+      seam_score: status.seam_score,
+      repeat: 'full drop, 512 x 512 px tile',
+      colours: { primary: status.color_1, secondary: status.color_2 },
+      exported_at: new Date().toISOString(),
     };
     const blob = new Blob([JSON.stringify(cadSpecs, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -87,7 +95,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
         </div>
         <div className="flex items-center gap-2">
           <span className="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-1">
-            <CheckBadgeIcon className="h-3.5 w-3.5" /> Seamless tile
+            <CheckBadgeIcon className="h-3.5 w-3.5" /> {isResult && status?.seam_score != null ? `Seam score ${status.seam_score.toFixed(2)}` : 'Seamless tile'}
           </span>
         </div>
       </div>
@@ -236,7 +244,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
               {/* Mockup switcher badge */}
               <div className="relative z-10 flex items-center justify-between">
                 <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-slate-900/80 text-white backdrop-blur-md border border-white/10">
-                  Draped Silk Simulation
+                  Drape preview
                 </span>
                 <div className="flex gap-1 bg-slate-900/80 backdrop-blur-md p-1 rounded-xl border border-white/10">
                   {(['drape', 'saree', 'kurta', 'cushion'] as MockupType[]).map((type) => (
@@ -255,7 +263,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
               </div>
 
               <div className="relative z-10 text-[11px] text-white/80 bg-slate-900/80 backdrop-blur-md px-3 py-1.5 rounded-xl border border-white/10 w-fit">
-                Virtual DTP sampling &bull; Production Ready
+                Visual mock-up, not a physical simulation
               </div>
             </motion.div>
           )}
@@ -266,8 +274,8 @@ export function Preview({ previewUrl, status, loading }: Props) {
           <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm grid place-items-center text-white z-20">
             <div className="text-center space-y-3">
               <div className="h-10 w-10 border-3 border-primary-400/30 border-t-primary-400 rounded-full animate-spin mx-auto" />
-              <p className="text-sm font-bold animate-pulse">Running StyleGAN2-ADA Synthesis...</p>
-              <p className="text-xs text-slate-400">Harmonizing motifs & circular padding</p>
+              <p className="text-sm font-bold animate-pulse">Running SD-Turbo locally...</p>
+              <p className="text-xs text-slate-400">Denoising with circular padding for a seamless tile</p>
             </div>
           </div>
         )}
@@ -277,28 +285,30 @@ export function Preview({ previewUrl, status, loading }: Props) {
       <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 p-4 space-y-2.5 text-xs">
         <div className="flex items-center justify-between font-bold text-slate-800 dark:text-slate-200">
           <span className="flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping" />
+            <span className={`h-2 w-2 rounded-full ${loading ? 'bg-amber-500 animate-ping' : 'bg-emerald-500'}`} />
             {stateLabel}
           </span>
-          <span className="text-[11px] font-mono text-primary-600 dark:text-primary-400">
-            FID Score: ~18.42
+          <span className={`text-[11px] font-mono ${seamOk ? 'text-emerald-600 dark:text-emerald-400' : 'text-primary-600 dark:text-primary-400'}`} title="Wrap-around edge step / interior pixel step. 1.0 = invisible seam.">
+            {isResult && status?.seam_score != null ? `Seam score: ${status.seam_score.toFixed(2)}` : 'Seam score: n/a'}
           </span>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1 text-[11px] border-t border-slate-200 dark:border-slate-700/60 text-slate-600 dark:text-slate-400">
           <div>
-            <span className="text-slate-400 block text-[10px]">Checkpoint</span>
-            <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">snapshot-000480.pkl</span>
+            <span className="text-slate-400 block text-[10px]">Model</span>
+            <span className="font-mono font-semibold text-slate-700 dark:text-slate-300 break-all">{isResult ? status?.model_used : '—'}</span>
           </div>
           <div>
-            <span className="text-slate-400 block text-[10px]">Latent Seed</span>
+            <span className="text-slate-400 block text-[10px]">Seed</span>
             <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-              {status?.seed ?? '42890123'}
+              {isResult ? status?.seed : '—'}
             </span>
           </div>
           <div>
-            <span className="text-slate-400 block text-[10px]">Inference Latency</span>
-            <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">0.8s (GPU)</span>
+            <span className="text-slate-400 block text-[10px]">Generation time</span>
+            <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+              {isResult && status?.gen_time_ms != null ? `${(status.gen_time_ms / 1000).toFixed(1)}s (${status.device?.toUpperCase()})` : '—'}
+            </span>
           </div>
         </div>
       </div>
@@ -327,7 +337,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
           onClick={exportCADPackage}
           className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary-50 dark:bg-primary-950/60 border border-primary-200 dark:border-primary-800 text-primary-700 dark:text-primary-300 text-xs font-bold hover:bg-primary-100 dark:hover:bg-primary-900/60 transition-all"
         >
-          <ClipboardDocumentIcon className="h-4 w-4" /> Export CAD Package
+          <ClipboardDocumentIcon className="h-4 w-4" /> Export Spec Sheet
         </button>
       </div>
     </div>
