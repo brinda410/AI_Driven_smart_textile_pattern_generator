@@ -15,6 +15,12 @@
 ![Vulnerabilities](https://img.shields.io/badge/known%20vulnerabilities-0-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
+### [🌐 Live demo: smart-textile.onrender.com](https://smart-textile.onrender.com)
+
+[![Live demo](https://img.shields.io/badge/Live%20demo-smart--textile.onrender.com-46E3B7?logo=render&logoColor=white&style=for-the-badge)](https://smart-textile.onrender.com)
+
+<sub>Free hosting: the first visit can take about a minute to wake the server. The free plan runs the labelled non-AI renderer (512 MB of RAM); run locally for the full SD-Turbo model.</sub>
+
 ![Studio](docs/images/studio.jpg)
 
 </div>
