@@ -81,7 +81,7 @@ export function ProductionTools({ generation, onShow, onTrack }: Props) {
     setBusy('hd');
     try {
       onTrack(await makeHd(id));
-      toast('Making the HD version: about a minute on CPU');
+      toast('Making the HD version: about 3 minutes on a laptop CPU, seconds on a GPU');
     } catch {
       toast.error('HD upscale failed');
     } finally {
