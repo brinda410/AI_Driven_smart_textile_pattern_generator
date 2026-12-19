@@ -49,3 +49,6 @@ export async function register(username: string, email: string, password: string
 export async function logout(): Promise<void> {
   await api.post('/api/logout');
 }
+export async function deleteGeneration(id: number): Promise<void> {
+  await api.delete(`/api/generations/${id}`);
+}

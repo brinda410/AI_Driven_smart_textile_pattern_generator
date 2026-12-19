@@ -163,6 +163,21 @@ def history():
     return jsonify({'generations': [g.to_dict() for g in rows]})
 
 
+@generation_bp.delete('/generations/<int:generation_id>')
+@jwt_required()
+def delete_generation(generation_id):
+    gen = _owned(generation_id)
+    if not gen:
+        return jsonify({'error': 'Not found'}), 404
+    if gen.status == 'processing':
+        return jsonify({'error': 'Wait for this generation to finish'}), 409
+    if gen.image_path:
+        (Path(current_app.config['UPLOAD_FOLDER']) / gen.image_path).unlink(missing_ok=True)
+    db.session.delete(gen)
+    db.session.commit()
+    return '', 204
+
+
 @generation_bp.get('/images/<name>')
 @jwt_required()
 @limiter.exempt

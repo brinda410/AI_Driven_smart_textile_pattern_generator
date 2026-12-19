@@ -146,6 +146,22 @@ def test_users_cannot_see_each_others_generations(client):
     assert client.get('/api/history').get_json()['generations'] == []
 
 
+def test_delete_removes_record_and_image_for_owner_only(client):
+    signup_login(client, 'alice')
+    r = client.post('/api/generate', headers=csrf(client), json={'prompt': 'lotus', 'style': 'batik'})
+    g = wait_done(client, r.get_json()['generation']['id'])
+    alice_csrf = csrf(client)
+    client.post('/api/logout', headers=alice_csrf)
+    signup_login(client, 'mallory')
+    assert client.delete(f"/api/generations/{g['id']}", headers=csrf(client)).status_code == 404
+    client.post('/api/logout', headers=csrf(client))
+    client.post('/api/login', json={'username': 'alice', 'password': GOOD_PW})
+    assert client.delete(f"/api/generations/{g['id']}").status_code == 401  # no CSRF header
+    assert client.delete(f"/api/generations/{g['id']}", headers=csrf(client)).status_code == 204
+    assert client.get(f"/api/status/{g['id']}").status_code == 404
+    assert client.get(g['image_url']).status_code == 404
+
+
 def test_image_route_blocks_path_traversal(client):
     signup_login(client)
     assert client.get('/api/images/..%2f..%2fconfig.py').status_code == 404
