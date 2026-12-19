@@ -73,7 +73,7 @@ docker run -p 8000:8000 -v textile-data:/data \
 
 Behind HTTPS, drop `COOKIE_SECURE=false`.
 
-**Tests:** `cd textile_generator_backend && python -m pytest -q` runs 27 tests covering auth, lockout, CSRF, access control, validation, headers, CORS, rate limits, the seam metric and circular padding.
+**Tests:** `cd textile_generator_backend && python -m pytest -q` runs 28 tests covering auth, lockout, CSRF, access control, validation, headers, CORS, rate limits, the seam metric and circular padding.
 
 ## Project layout
 
