@@ -19,7 +19,7 @@
 
 [![Live demo](https://img.shields.io/badge/Live%20demo-smart--textile.onrender.com-46E3B7?logo=render&logoColor=white&style=for-the-badge)](https://smart-textile.onrender.com)
 
-<sub>Free hosting: the first visit can take about a minute to wake the server. Click <b>Try it instantly as a guest</b>. The free plan runs the labelled non-AI renderer (512 MB of RAM). For the full SD-Turbo model, run locally or share it with <code>run_public.bat</code> (see Deployment).</sub>
+<sub>Free hosting: the first visit can take about a minute to wake the server. Click <b>Try it instantly as a guest</b>. The free plan runs the labelled non-AI renderer (512 MB of RAM). For the full SD-Turbo model, run locally or share it with <code>run_public.bat</code> (see Deployment).<br>Full AI demo (while the author's laptop is on): <a href="https://removal-marrow-glove.ngrok-free.dev">removal-marrow-glove.ngrok-free.dev</a></sub>
 
 ![Studio](docs/images/studio.jpg)
 
@@ -348,13 +348,16 @@ One container: a Node stage builds the React app, and the Python stage serves it
 
 ### Public link to the full AI, from your own machine (free)
 
-`run_public.bat` builds the site, starts the full SD-Turbo app with one-click guest login, and opens a free
-[Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/)
-(no account). It prints an `https://….trycloudflare.com` link and copies it to the clipboard. Visitors click
-**Try it instantly as a guest**. The first design takes about 3 minutes on a laptop CPU while the model loads, then
-about 20 to 50 seconds each. The link works while the machine is on and changes on every run.
+**Full AI demo: https://removal-marrow-glove.ngrok-free.dev** (online while the author's laptop runs it)
 
-One-time setup: `winget install Cloudflare.cloudflared`, then run `run_project.bat` once to install dependencies.
+`run_public.bat` builds the site, starts the full SD-Turbo app with one-click guest login, and publishes it at a
+permanent free [ngrok](https://ngrok.com) address. Visitors click **Visit Site** on ngrok's one-time notice, then
+**Try it instantly as a guest**. The first design takes a few minutes on a laptop CPU while the model loads, then
+about 20 to 50 seconds each.
+
+One-time setup: `winget install --id Ngrok.Ngrok -e`, then `ngrok config add-authtoken <token>` from the ngrok
+dashboard. Put your own free dev domain in `DOMAIN=` at the top of `run_public.bat`, and run `run_project.bat`
+once to install dependencies.
 
 ### Hugging Face Spaces (full AI, needs PRO)
 
