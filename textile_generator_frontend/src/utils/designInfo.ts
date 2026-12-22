@@ -47,3 +47,27 @@ export function runningModelStats(stats: ModelStats[], modelId: string | null): 
     .filter((s) => s.model.includes(name) && !/HD x2/i.test(s.model))
     .sort((a, b) => b.count - a.count)[0];
 }
+
+/** The form settings that made a design, for re-opening it from History. Colours and the colour lock are
+ *  only returned when the design records them; the seed only when it really recreates the design. */
+export function formFromDesign(d: GenerationStatus): {
+  prompt: string;
+  style: GenerationStatus['style'];
+  pattern: NonNullable<GenerationStatus['pattern']> | null;
+  color_1?: string;
+  color_2?: string;
+  exact_colours?: boolean;
+  seed: number | null;
+  steps?: number;
+} {
+  return {
+    prompt: d.prompt,
+    style: d.style,
+    pattern: d.pattern ?? null,
+    ...(d.color_1 ? { color_1: d.color_1 } : {}),
+    ...(d.color_2 ? { color_2: d.color_2 } : {}),
+    ...(d.exact_colours != null ? { exact_colours: d.exact_colours } : {}),
+    seed: seedRecreates(d) && d.seed != null ? d.seed : null,
+    ...(seedRecreates(d) && d.steps ? { steps: d.steps } : {}),
+  };
+}

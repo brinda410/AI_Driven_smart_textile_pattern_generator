@@ -74,4 +74,15 @@ describe('HistoryPanel', () => {
     expect(screen.getByText('All 45')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Load more/ })).not.toBeInTheDocument();
   });
+
+  it('tells the studio which design was deleted, so it can clear the preview', async () => {
+    api.getHistory.mockReset();
+    api.getHistory.mockResolvedValue(page(items));
+    api.deleteGeneration.mockResolvedValue(undefined);
+    const onDeleted = vi.fn();
+    render(<HistoryPanel onDeleted={onDeleted} />);
+    fireEvent.click(await screen.findByLabelText('Delete "lotus jaal"'));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledWith(7));
+  });
 });

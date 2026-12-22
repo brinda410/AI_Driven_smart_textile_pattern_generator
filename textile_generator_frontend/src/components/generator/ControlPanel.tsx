@@ -6,6 +6,7 @@ import { ColorPicker } from './ColorPicker';
 import { PromptInput } from './PromptInput';
 import { AdvancedOptions } from './AdvancedOptions';
 import { PatternSelector } from './PatternSelector';
+import { settingsSummary, useEngine } from '../../hooks/useEngine';
 import { motion } from 'framer-motion';
 import { SparklesIcon, BoltIcon } from '@heroicons/react/24/solid';
 import type { PatternId, PatternOption, StyleId } from '../../types';
@@ -66,6 +67,7 @@ export function ControlPanel(props: Props) {
     exactColours,
     onExactColours,
   } = props;
+  const engine = useEngine();
 
   return (
     <div className="card-surface rounded-3xl p-6 space-y-6 shadow-xl border border-slate-200/80 dark:border-slate-800" id="generator">
@@ -84,12 +86,12 @@ export function ControlPanel(props: Props) {
         </span>
       </div>
 
-      {/* 1. Style Selection (Figure 5.4-5.5) */}
+      {/* 1. Style Selection */}
       <StyleSelector value={style} onChange={onStyle} />
       {patterns.length > 0 && <PatternSelector value={pattern} onChange={onPattern} patterns={patterns} />}
 
-      {/* 2. Reference Image Upload (Figure 5.7) */}
-      <ImageUploader referenceImage={referenceImage} onChange={onReferenceImage} />
+      {/* 2. Reference Image Upload */}
+      <ImageUploader referenceImage={referenceImage} onChange={onReferenceImage} note={engine.referenceNote} />
 
       {/* 3. Prompt Input with Quick Chips */}
       <div className="space-y-2">
@@ -122,7 +124,7 @@ export function ControlPanel(props: Props) {
         </div>
       </div>
 
-      {/* 4. Color Picker (Figure 5.6) */}
+      {/* 4. Color Picker */}
       <ColorPicker
         primary={primaryColor}
         secondary={secondaryColor}
@@ -175,7 +177,7 @@ export function ControlPanel(props: Props) {
           )}
         </motion.button>
         <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 px-1">
-          <span>{steps} denoising step{steps > 1 ? 's' : ''} · seed {seed ?? 'random'}</span>
+          <span>{settingsSummary(engine, steps, seed)}</span>
           <span>Press G to generate</span>
         </div>
       </div>

@@ -29,6 +29,9 @@ const LAYOUTS: { id: RepeatLayout; name: string; hint: string }[] = [
 ];
 const MAX_PX = 6000;
 
+/** "Colourway failed: <the server's reason>", so the customer knows what to do next. */
+const failure = (what: string, err: unknown) => (err instanceof Error && err.message ? `${what}: ${err.message}` : what);
+
 const section = 'rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/60 p-4 space-y-3';
 const heading = 'flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100';
 
@@ -65,8 +68,8 @@ export function ProductionTools({ generation, onShow, onTrack }: Props) {
       onShow(await rateGeneration(id, next));
       setLearning(await loadLearning());
       if (next) toast.success('Thanks — the studio learns from this');
-    } catch {
-      toast.error('Could not save rating');
+    } catch (err) {
+      toast.error(failure('Could not save rating', err));
     }
   };
 
@@ -75,8 +78,8 @@ export function ProductionTools({ generation, onShow, onTrack }: Props) {
     try {
       onShow(await makeColourway(id, palette));
       toast.success(`${name} colourway ready`);
-    } catch {
-      toast.error('Colourway failed');
+    } catch (err) {
+      toast.error(failure('Colourway failed', err));
     } finally {
       setBusy(null);
     }
@@ -87,8 +90,8 @@ export function ProductionTools({ generation, onShow, onTrack }: Props) {
     try {
       onTrack(await makeHd(id));
       toast(engine.hdNote);
-    } catch {
-      toast.error('HD upscale failed');
+    } catch (err) {
+      toast.error(failure('HD upscale failed', err));
     } finally {
       setBusy(null);
     }

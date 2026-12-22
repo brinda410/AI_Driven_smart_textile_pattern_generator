@@ -14,6 +14,10 @@ const RULES: [string, (p: string, u: string) => boolean][] = [
   ['Not your username', (p, u) => !u || !p.toLowerCase().includes(u.toLowerCase())],
 ];
 
+// Same rules the server applies on sign-up, so the form can say what is wrong before it is sent.
+const USERNAME_RE = /^[A-Za-z0-9_.-]{3,32}$/;
+const EMAIL_RE = /^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$/;
+
 const TILES = ['/static/bandhani_blue.jpg', '/static/sample_1_ikat.jpg', '/static/bandhani_green.jpg', '/static/sample_0_bandhani.jpg'];
 
 const inputClass =
@@ -39,7 +43,13 @@ export function LoginPage() {
 
   const isRegister = mode === 'register';
   const rulesOk = RULES.every(([, ok]) => ok(password, username));
-  const canSubmit = username.length >= 3 && password.length > 0 && (!isRegister || (rulesOk && email.includes('@')));
+  const usernameOk = isRegister ? USERNAME_RE.test(username) : username.trim().length >= 3;
+  const emailOk = EMAIL_RE.test(email.trim());
+  const canSubmit = usernameOk && password.length > 0 && (!isRegister || (rulesOk && emailOk));
+  // Say why the button is disabled, but only once the customer has typed something in that box.
+  const usernameHint =
+    isRegister && username && !usernameOk ? 'Use 3-32 letters, numbers, . _ or - (no spaces)' : null;
+  const emailHint = isRegister && email && !emailOk ? 'Enter a full email address, like name@example.com' : null;
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -148,12 +158,34 @@ export function LoginPage() {
                   maxLength={isRegister ? 32 : 254}
                   autoFocus
                   required
+                  aria-invalid={Boolean(usernameHint)}
+                  aria-describedby={usernameHint ? 'username-hint' : undefined}
                 />
+                {usernameHint && (
+                  <span id="username-hint" className="block text-[11px] text-rose-600 dark:text-rose-400">
+                    {usernameHint}
+                  </span>
+                )}
               </label>
               {isRegister && (
                 <label className="block space-y-1.5">
                   <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Email</span>
-                  <input className={inputClass} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" maxLength={254} required />
+                  <input
+                    className={inputClass}
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    autoComplete="email"
+                    maxLength={254}
+                    required
+                    aria-invalid={Boolean(emailHint)}
+                    aria-describedby={emailHint ? 'email-hint' : undefined}
+                  />
+                  {emailHint && (
+                    <span id="email-hint" className="block text-[11px] text-rose-600 dark:text-rose-400">
+                      {emailHint}
+                    </span>
+                  )}
                 </label>
               )}
               <label className="block space-y-1.5">

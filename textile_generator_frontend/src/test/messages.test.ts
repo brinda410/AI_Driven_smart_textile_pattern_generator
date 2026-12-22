@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { errorMessage } from '../services/errors';
-import { completionNotice, isCloudDesign, runningModelStats, seedInfo, seedRecreates } from '../utils/designInfo';
+import { completionNotice, formFromDesign, isCloudDesign, runningModelStats, seedInfo, seedRecreates } from '../utils/designInfo';
 
 describe('errorMessage', () => {
   it('explains a rate limit in plain words instead of the raw "10 per 1 minute"', () => {
@@ -12,6 +12,12 @@ describe('errorMessage', () => {
 
   it('says the server cannot be reached when there is no response at all', () => {
     expect(errorMessage(undefined, undefined, false)).toMatch(/can't reach the server/i);
+  });
+
+  it('says the server is not responding when a proxy answers for it (Vite 500, hosting 502-504)', () => {
+    expect(errorMessage(500, undefined, true)).toMatch(/server isn't responding/i);
+    expect(errorMessage(502, undefined, true)).toMatch(/server isn't responding/i);
+    expect(errorMessage(503, 'Service Unavailable', true)).toMatch(/server isn't responding/i);
   });
 
   it('keeps the server message for ordinary errors', () => {
@@ -92,5 +98,28 @@ describe('runningModelStats', () => {
   });
   it('ignores HD enlargements of the same model', () => {
     expect(runningModelStats(stats, 'stabilityai/sd-turbo')?.avg_time_ms).toBe(72998);
+  });
+});
+
+describe('formFromDesign (History > Open)', () => {
+  const local = { id: 5, status: 'completed' as const, prompt: 'lotus jaal', style: 'paisley' as const, pattern: null,
+    color_1: '#1e1b4b', color_2: '#f5e6c8', exact_colours: false, seed: 42, steps: 3, device: 'cpu' };
+
+  it('brings back prompt, style, pattern, colours, colour lock, seed and steps of a local design', () => {
+    expect(formFromDesign(local)).toEqual({
+      prompt: 'lotus jaal', style: 'paisley', pattern: null, color_1: '#1e1b4b', color_2: '#f5e6c8',
+      exact_colours: false, seed: 42, steps: 3,
+    });
+  });
+
+  it('leaves the seed empty when it would not recreate the design (FLUX, colourway, HD)', () => {
+    expect(formFromDesign({ ...local, device: 'cloudflare-gpu' }).seed).toBeNull();
+    expect(formFromDesign({ ...local, parent_id: 2 }).seed).toBeNull();
+  });
+
+  it('keeps the current colours when the design has none recorded', () => {
+    const f = formFromDesign({ ...local, color_1: null, color_2: null, exact_colours: null });
+    expect(f).not.toHaveProperty('color_1');
+    expect(f).not.toHaveProperty('exact_colours');
   });
 });

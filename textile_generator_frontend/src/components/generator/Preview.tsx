@@ -57,6 +57,8 @@ export function Preview({ previewUrl, status, loading }: Props) {
   const seamOk = status?.seam_score != null && status.seam_score < 1.5;
 
   const downloadImage = async (format: 'png' | 'jpg') => {
+    // The sample shown before the first design is not the customer's design: nothing to download yet.
+    if (!status || !isResult) return toast.error('Generate a pattern first');
     const img = new Image();
     img.src = currentImg;
     await img.decode();
@@ -90,7 +92,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
       colours: { primary: status.color_1, secondary: status.color_2 },
       exported_at: new Date().toISOString(),
     };
-    saveFile(new Blob([JSON.stringify(cadSpecs, null, 2)], { type: 'application/json' }), `textile_cad_spec_${status?.style || 'pattern'}.json`);
+    saveFile(new Blob([JSON.stringify(cadSpecs, null, 2)], { type: 'application/json' }), `textile_cad_spec_${status.style || 'pattern'}_design_${status.id}.json`);
     toast.success('CAD technical package exported');
   };
 
@@ -106,11 +108,14 @@ export function Preview({ previewUrl, status, loading }: Props) {
             See the result
           </h2>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-1">
-            <CheckBadgeIcon className="h-3.5 w-3.5" /> {isResult && status?.seam_score != null ? `Seam score ${status.seam_score.toFixed(2)}` : 'Seamless tile'}
-          </span>
-        </div>
+        {/* Only a real, measured design earns a badge; the sample shown before the first design does not. */}
+        {isResult && status?.seam_score != null && (
+          <div className="flex items-center gap-2">
+            <span className="px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold flex items-center gap-1">
+              <CheckBadgeIcon className="h-3.5 w-3.5" /> Seam score {status.seam_score.toFixed(2)}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* View Mode Switcher Toolbar */}
@@ -271,7 +276,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-[11px] border-t border-slate-200 dark:border-slate-700/60 text-slate-600 dark:text-slate-400">
           <div>
             <span className="text-slate-400 block text-[10px]">Model</span>
-            <span className="font-mono font-semibold text-slate-700 dark:text-slate-300 break-all">{isResult ? status?.model_used : '—'}</span>
+            <span className="font-mono font-semibold text-slate-700 dark:text-slate-300 break-words">{isResult ? status?.model_used : '—'}</span>
           </div>
           <div title={isResult ? seedInfo(status).title : undefined}>
             <span className="text-slate-400 block text-[10px]">Seed</span>

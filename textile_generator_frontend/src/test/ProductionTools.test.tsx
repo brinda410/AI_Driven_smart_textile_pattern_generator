@@ -102,6 +102,15 @@ describe('ProductionTools', () => {
     vi.unstubAllGlobals();
   });
 
+  it('a failed colourway says why, not only "Colourway failed"', async () => {
+    setup();
+    const toast = (await import('react-hot-toast')).default as unknown as { error: ReturnType<typeof vi.fn> };
+    toast.error.mockClear();
+    api.makeColourway.mockRejectedValueOnce(new Error('Not found'));
+    fireEvent.click(await screen.findByRole('button', { name: /Indigo Dabu/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Colourway failed: Not found'));
+  });
+
   it('an HD design needs no enlargement and shows an HD badge', async () => {
     setup({ size: 1024 });
     expect(screen.getByText('HD 1024px')).toBeInTheDocument();

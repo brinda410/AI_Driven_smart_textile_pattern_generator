@@ -11,10 +11,13 @@ export function PatternSelector({ value, onChange, patterns }: Props) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">Pattern Type</p>
+        <label htmlFor="pattern-type" className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+          Pattern Type
+        </label>
         <p className="text-xs text-slate-500 dark:text-slate-400">Select subtype</p>
       </div>
       <select
+        id="pattern-type"
         value={value ?? ''}
         onChange={(e) => onChange((e.target.value || null) as PatternId | null)}
         className={clsx(

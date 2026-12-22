@@ -9,10 +9,12 @@ import { Footer } from './components/Footer';
 import { HistoryPanel } from './components/HistoryPanel';
 import { ProductionTools } from './components/generator/ProductionTools';
 import { paletteByName, type Starter } from './data/presets';
+import { formFromDesign } from './utils/designInfo';
 import { LoginPage } from './pages/LoginPage';
 import { useGenerator } from './hooks/useGenerator';
+import { useEngine } from './hooks/useEngine';
 import { useAuth } from './context/AuthContext';
-import type { PatternId, StyleId } from './types';
+import type { GenerationStatus, PatternId, StyleId } from './types';
 
 function Studio() {
   const { styles, loading, previewUrl, status, generate, show, track } = useGenerator();
@@ -27,6 +29,7 @@ function Studio() {
   const [referenceImage, setReferenceImage] = useState<string | null>(null);
   const [exactColours, setExactColours] = useState(true);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
+  const engine = useEngine();
 
   const patterns = styles.find((s) => s.id === style)?.patterns ?? [];
   const canGenerate = prompt.trim().length >= 3 && !loading && styles.length > 0;
@@ -45,6 +48,21 @@ function Studio() {
     setSecondaryColor(pal.colours[2]);
   };
 
+  // Opening a design from History brings back the settings that made it, so Generate continues from it.
+  const onOpen = (g: GenerationStatus) => {
+    show(g);
+    const f = formFromDesign(g);
+    setPrompt(f.prompt);
+    setStyle(f.style);
+    setPattern(f.pattern);
+    if (f.color_1) setPrimaryColor(f.color_1);
+    if (f.color_2) setSecondaryColor(f.color_2);
+    if (f.exact_colours != null) setExactColours(f.exact_colours);
+    setSeed(f.seed);
+    if (f.steps) setSteps(f.steps);
+    document.getElementById('generator')?.scrollIntoView({ behavior: 'smooth' });
+  };
+
   const onGenerate = () => {
     if (!canGenerate) return;
     generate({
@@ -55,7 +73,8 @@ function Studio() {
       color_2: secondaryColor,
       seed,
       num_inference_steps: steps,
-      reference_image: referenceImage,
+      // never send what this generator would silently ignore
+      reference_image: engine.referenceNote ? referenceImage : null,
       exact_colours: exactColours,
     });
   };
@@ -122,10 +141,9 @@ function Studio() {
             </div>
             <HistoryPanel
               generationStatus={status}
-              onSelect={(g) => {
-                show(g);
-                document.getElementById('generator')?.scrollIntoView({ behavior: 'smooth' });
-              }}
+              onSelect={onOpen}
+              // a deleted design must not stay in the preview, where its tools would fail
+              onDeleted={(id) => status?.id === id && show(null)}
             />
           </div>
         </section>

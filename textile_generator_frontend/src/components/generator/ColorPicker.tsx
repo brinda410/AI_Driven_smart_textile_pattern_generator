@@ -57,7 +57,7 @@ export function ColorPicker({ primary, secondary, onPrimaryChange, onSecondaryCh
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <label className="text-sm font-semibold text-slate-700 dark:text-slate-300">
-          Color Palette <span className="text-xs font-normal text-slate-400">(Figure 5.6)</span>
+          Color Palette
         </label>
         <span className="text-xs text-slate-500 dark:text-slate-400">Ground & motif</span>
       </div>

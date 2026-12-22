@@ -9,11 +9,14 @@ export const PromptInput = forwardRef<HTMLTextAreaElement, Props>(({ value, onCh
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">Prompt</p>
+        <label htmlFor="prompt-input" className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+          Prompt
+        </label>
         <p className="text-xs text-slate-500 dark:text-slate-400">Describe the pattern</p>
       </div>
       <div className="relative">
         <textarea
+          id="prompt-input"
           ref={ref}
           value={value}
           onChange={(e) => onChange(e.target.value)}

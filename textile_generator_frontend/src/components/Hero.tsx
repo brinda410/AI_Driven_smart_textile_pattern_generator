@@ -95,12 +95,12 @@ export function Hero() {
               ].map((item) => (
                 <div
                   key={item.key}
-                  className="relative h-32 rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-700 group cursor-pointer"
+                  className="relative h-32 rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 dark:border-slate-700"
                 >
                   <img
                     src={item.img}
                     alt={item.label}
-                    className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-110 transition-transform duration-500"
+                    className="absolute inset-0 w-full h-full object-cover object-center"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/10" />
                   <div
@@ -114,7 +114,7 @@ export function Hero() {
             </div>
             <div className="mt-3.5 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
               <span>Example patterns</span>
-              <span className="text-primary-600 dark:text-primary-400 font-semibold font-mono">4,065 captioned dataset images</span>
+              <span className="text-primary-600 dark:text-primary-400 font-semibold font-mono">5 heritage styles · 512×512 tiles</span>
             </div>
           </div>
         </motion.div>

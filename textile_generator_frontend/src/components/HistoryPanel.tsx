@@ -9,6 +9,7 @@ import { kindLabel } from '../utils/designInfo';
 interface HistoryPanelProps {
   generationStatus?: GenerationStatus | null;
   onSelect?: (g: GenerationStatus) => void;
+  onDeleted?: (id: number) => void;
 }
 
 const PAGE = 20;
@@ -19,7 +20,7 @@ function merge(first: GenerationStatus[], rest: GenerationStatus[]): GenerationS
   return [...first, ...rest.filter((g) => !ids.has(g.id))];
 }
 
-export function HistoryPanel({ generationStatus, onSelect }: HistoryPanelProps) {
+export function HistoryPanel({ generationStatus, onSelect, onDeleted }: HistoryPanelProps) {
   const [items, setItems] = useState<GenerationStatus[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -66,6 +67,7 @@ export function HistoryPanel({ generationStatus, onSelect }: HistoryPanelProps) 
       await deleteGeneration(id);
       setItems((prev) => prev.filter((i) => i.id !== id));
       setTotal((t) => Math.max(0, t - 1));
+      onDeleted?.(id);
       toast.success('Pattern deleted');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not delete');

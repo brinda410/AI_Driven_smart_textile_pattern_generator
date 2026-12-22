@@ -17,6 +17,10 @@ interface Engine {
   modelLabel: string;
   modelDetail: string;
   footer: string;
+  /** Which form inputs this generator really uses; the UI hides or disables the rest. */
+  uses: { steps: boolean; seed: boolean };
+  /** What a reference image does here, or null when this generator cannot take one. */
+  referenceNote: string | null;
 }
 
 /** Wording for whichever generator the server actually runs, so the UI never claims a model it isn't using. */
@@ -32,6 +36,8 @@ export const ENGINES: Record<Backend, Engine> = {
     modelDetail:
       'Distilled diffusion, 1-4 steps, 512×512, runs locally. Every UNet and VAE convolution wraps around the tile edges so the pattern repeats without a seam.',
     footer: 'SD-Turbo with circular padding',
+    uses: { steps: true, seed: true },
+    referenceNote: 'Its colours and motif structure guide the design.',
   },
   cloudflare: {
     name: 'FLUX',
@@ -44,6 +50,8 @@ export const ENGINES: Record<Backend, Engine> = {
     modelDetail:
       'FLUX.1 schnell on Cloudflare GPUs (free tier), about 3 s per design. The hosted model has no circular padding, so each tile is made seamless by image quilting and the seam score is measured. The hosted model takes no seed.',
     footer: 'FLUX on Cloudflare + seam repair',
+    uses: { steps: false, seed: false },
+    referenceNote: null,
   },
   procedural: {
     name: 'the lite renderer',
@@ -56,6 +64,8 @@ export const ENGINES: Record<Backend, Engine> = {
     modelDetail:
       'This server is too small for the AI model, so a fast non-AI renderer draws the style in your colours. It ignores the prompt, steps and design direction.',
     footer: 'Lite renderer',
+    uses: { steps: false, seed: true },
+    referenceNote: 'Its colours guide the design.',
   },
 };
 
@@ -78,6 +88,14 @@ export function useHealth(): { health: ApiHealth | null; failed: boolean } {
     };
   }, []);
   return { health, failed };
+}
+
+/** The one-line summary under Generate: only the settings this generator really uses. */
+export function settingsSummary(engine: Engine, steps: number, seed: number | null): string {
+  const seedText = `seed ${seed ?? 'random'}`;
+  if (engine.uses.steps) return `${steps} denoising step${steps > 1 ? 's' : ''} · ${seedText}`;
+  if (engine.uses.seed) return seedText;
+  return `${engine.name}: fixed 4 steps, no seed`;
 }
 
 export function useEngine() {
