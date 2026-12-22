@@ -108,11 +108,18 @@ def recolour(image: Image.Image, palette: list[str]) -> Image.Image:
 
 def repeat_tile(tile: Image.Image, layout: str, cols: int, rows: int) -> Image.Image:
     """Lay the tile out cols x rows in one of the standard textile repeat structures."""
+    return _fill(tile, layout, tile.width * cols, tile.height * rows)
+
+
+def _fill(tile: Image.Image, layout: str, width: int, height: int) -> Image.Image:
+    """A width x height canvas filled with the repeat, starting at the top-left corner.
+    Tiles that cross the edge are clipped by paste, so no larger canvas is ever built."""
     if layout not in LAYOUTS:
         raise ValueError('Unknown layout')
     tile = tile.convert('RGB')
     tw, th = tile.size
-    canvas = Image.new('RGB', (tw * cols, th * rows))
+    cols, rows = -(-width // tw), -(-height // th)
+    canvas = Image.new('RGB', (width, height))
     flipped_h = ImageOps.mirror(tile)
     flipped_v = ImageOps.flip(tile)
     flipped_hv = ImageOps.flip(flipped_h)
@@ -136,9 +143,7 @@ def print_file(tile: Image.Image, layout: str, width_cm: float, dpi: int) -> Ima
     if px > MAX_EXPORT_PX:
         raise ValueError(f'That is {px}px; the limit is {MAX_EXPORT_PX}px. Lower the width or DPI.')
     repeat_px = max(64, round(16 / 2.54 * dpi))
-    tile = wrap_resize(tile, repeat_px)
-    n = px // repeat_px + 2
-    panel = repeat_tile(tile, layout, n, n).crop((0, 0, px, px))
+    panel = _fill(wrap_resize(tile, repeat_px), layout, px, px)
     panel.info['dpi'] = (dpi, dpi)
     return panel
 

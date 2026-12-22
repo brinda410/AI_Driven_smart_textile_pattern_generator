@@ -189,9 +189,10 @@ def status(generation_id):
 def history():
     limit = min(max(request.args.get('limit', 12, type=int), 1), 50)
     offset = max(request.args.get('offset', 0, type=int), 0)
-    rows = (Generation.query.filter_by(user_id=_user_id())
-            .order_by(Generation.created_at.desc()).limit(limit).offset(offset).all())
-    return jsonify({'generations': [g.to_dict() for g in rows]})
+    mine = Generation.query.filter_by(user_id=_user_id())
+    # id breaks created_at ties, so paging never repeats or skips a design
+    rows = mine.order_by(Generation.created_at.desc(), Generation.id.desc()).limit(limit).offset(offset).all()
+    return jsonify({'generations': [g.to_dict() for g in rows], 'total': mine.count()})
 
 
 @generation_bp.delete('/generations/<int:generation_id>')

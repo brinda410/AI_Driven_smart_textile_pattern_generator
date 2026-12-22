@@ -11,18 +11,45 @@ interface HistoryPanelProps {
   onSelect?: (g: GenerationStatus) => void;
 }
 
+const PAGE = 20;
+
+/** `first` in the server's order (newest first), then the items of `rest` it does not already hold. */
+function merge(first: GenerationStatus[], rest: GenerationStatus[]): GenerationStatus[] {
+  const ids = new Set(first.map((g) => g.id));
+  return [...first, ...rest.filter((g) => !ids.has(g.id))];
+}
+
 export function HistoryPanel({ generationStatus, onSelect }: HistoryPanelProps) {
   const [items, setItems] = useState<GenerationStatus[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [confirmId, setConfirmId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
+  // Refresh the newest page, keeping any older pages already loaded
   const fetchHistory = useCallback(() => {
-    getHistory(10, 0)
-      .then(setItems)
+    getHistory(PAGE, 0)
+      .then((page) => {
+        setItems((prev) => merge(page.items, prev));
+        setTotal(page.total);
+      })
       .catch(() => toast.error('Unable to load history'))
       .finally(() => setLoading(false));
   }, []);
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const page = await getHistory(PAGE, items.length);
+      setItems((prev) => merge(prev, page.items));
+      setTotal(page.total);
+    } catch {
+      toast.error('Unable to load more history');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   useEffect(() => {
     fetchHistory();
@@ -38,8 +65,8 @@ export function HistoryPanel({ generationStatus, onSelect }: HistoryPanelProps) 
     try {
       await deleteGeneration(id);
       setItems((prev) => prev.filter((i) => i.id !== id));
+      setTotal((t) => Math.max(0, t - 1));
       toast.success('Pattern deleted');
-      fetchHistory(); // pull in the next older item, if any
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not delete');
     } finally {
@@ -53,13 +80,15 @@ export function HistoryPanel({ generationStatus, onSelect }: HistoryPanelProps) 
       <div className="flex items-center justify-between">
         <div>
           <p className="text-xs font-semibold text-primary-600">History</p>
-          <p className="text-lg font-bold text-slate-900 dark:text-slate-100">Recent generations</p>
+          <p className="text-lg font-bold text-slate-900 dark:text-slate-100">Your generations</p>
         </div>
-        <span className="text-xs text-slate-500">Last 10</span>
+        {total > 0 && (
+          <span className="text-xs text-slate-500">{items.length >= total ? `All ${total}` : `${items.length} of ${total}`}</span>
+        )}
       </div>
       {loading && <p className="text-slate-500">Loading...</p>}
       {!loading && items.length === 0 && <p className="text-slate-500">No items yet.</p>}
-      <div className="space-y-3">
+      <div className="space-y-3 max-h-[36rem] overflow-y-auto pr-1">
         <AnimatePresence initial={false}>
           {items.map((item) => (
             <motion.div
@@ -70,7 +99,7 @@ export function HistoryPanel({ generationStatus, onSelect }: HistoryPanelProps) 
               exit={{ opacity: 0, x: -24, height: 0, marginTop: 0, paddingTop: 0, paddingBottom: 0 }}
               className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60 px-3 py-2 overflow-hidden"
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex flex-1 items-center gap-3 min-w-0">
                 {item.image_url && <img src={item.image_url} alt="" className="h-10 w-10 rounded-lg object-cover shrink-0" loading="lazy" />}
                 <div className="min-w-0">
                   <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">{item.prompt}</p>
@@ -128,6 +157,16 @@ export function HistoryPanel({ generationStatus, onSelect }: HistoryPanelProps) 
             </motion.div>
           ))}
         </AnimatePresence>
+        {items.length < total && (
+          <button
+            type="button"
+            onClick={loadMore}
+            disabled={loadingMore}
+            className="w-full rounded-xl border border-slate-200 dark:border-slate-700 py-2 text-xs font-semibold text-primary-600 hover:bg-primary-50 dark:hover:bg-slate-800 disabled:opacity-60 transition-colors"
+          >
+            {loadingMore ? 'Loading…' : `Load more (${total - items.length} older)`}
+          </button>
+        )}
       </div>
     </div>
   );

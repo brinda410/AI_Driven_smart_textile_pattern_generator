@@ -44,8 +44,13 @@ export async function startGeneration(payload: GenerationRequest): Promise<Gener
 export async function getGenerationStatus(id: number): Promise<GenerationStatus> {
   return (await api.get(`/api/status/${id}`)).data.generation;
 }
-export async function getHistory(limit = 10, offset = 0): Promise<GenerationStatus[]> {
-  return (await api.get('/api/history', { params: { limit, offset } })).data.generations;
+export interface HistoryPage {
+  items: GenerationStatus[];
+  total: number;
+}
+export async function getHistory(limit = 20, offset = 0): Promise<HistoryPage> {
+  const { data } = await api.get('/api/history', { params: { limit, offset } });
+  return { items: data.generations, total: data.total ?? data.generations.length };
 }
 
 export async function me(): Promise<User> {

@@ -147,6 +147,26 @@ def test_users_cannot_see_each_others_generations(client):
     assert client.get('/api/history').get_json()['generations'] == []
 
 
+def test_history_reports_the_total_and_pages_through_every_design(client):
+    from app.models import Generation, User
+    signup_login(client, 'prolific')
+    with client.application.app_context():
+        uid = User.query.filter_by(username='prolific').one().id
+        db.session.add_all([Generation(user_id=uid, prompt=f'design {i}', style='ikat', status='completed')
+                            for i in range(57)])
+        db.session.commit()
+    seen, offset = [], 0
+    while True:
+        data = client.get(f'/api/history?limit=20&offset={offset}').get_json()
+        assert data['total'] == 57
+        if not data['generations']:
+            break
+        seen += [g['id'] for g in data['generations']]
+        offset += len(data['generations'])
+    assert len(seen) == len(set(seen)) == 57
+    assert seen == sorted(seen, reverse=True)  # newest first
+
+
 def test_delete_removes_record_and_image_for_owner_only(client):
     signup_login(client, 'alice')
     r = client.post('/api/generate', headers=csrf(client), json={'prompt': 'lotus', 'style': 'batik'})
@@ -303,6 +323,36 @@ def test_export_is_print_ready_at_requested_size_and_dpi(client, layout):
 def test_export_rejects_bad_or_oversized_requests(client, query):
     g = _make_generation(client)
     assert client.get(f'/api/generations/{g["id"]}/export?{query}').status_code == 400
+
+
+@pytest.mark.parametrize('layout', ['block', 'half_drop', 'half_brick', 'mirror'])
+def test_print_file_never_builds_a_canvas_bigger_than_the_panel(monkeypatch, layout):
+    """A 50 cm / 300 DPI panel is 5906 px. Building a larger repeat first and cropping it
+    (9450 px, ~270 MB) ran a 512 MB server out of memory."""
+    from app.utils import textile_tools
+    sizes = []
+    real_new = Image.new
+
+    def spy(mode, size, *a, **k):
+        sizes.append(size)
+        return real_new(mode, size, *a, **k)
+    monkeypatch.setattr(textile_tools.Image, 'new', spy)
+    tile = real_new('RGB', (64, 64), 'white')
+    panel = textile_tools.print_file(tile, layout, 50, 72)
+    assert panel.size == (1417, 1417)
+    assert max(w * h for w, h in sizes) <= 1417 * 1417
+
+
+@pytest.mark.parametrize('layout', ['block', 'half_drop', 'half_brick', 'mirror'])
+def test_print_file_matches_the_repeat_it_crops_from(layout):
+    from app.utils.textile_tools import print_file, repeat_tile, wrap_resize
+    rng = np.random.default_rng(1)
+    tile = Image.fromarray((rng.random((32, 48, 3)) * 255).astype('uint8')).resize((48, 48))
+    panel = print_file(tile, layout, 20, 72)
+    rep = wrap_resize(tile, round(16 / 2.54 * 72))
+    n = panel.width // rep.width + 2
+    expected = repeat_tile(rep, layout, n, n).crop((0, 0, panel.width, panel.height))
+    assert np.array_equal(np.asarray(panel), np.asarray(expected))
 
 
 def test_tools_are_owner_only(client):
