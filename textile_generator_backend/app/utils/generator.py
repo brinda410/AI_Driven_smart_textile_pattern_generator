@@ -186,13 +186,21 @@ class TextileGenerator:
         The hosted model takes no seed, so a seed cannot reproduce a cloud design exactly."""
         from app.utils import cloud_ai
         try:
-            full_prompt = build_prompt(prompt, style, pattern, color_1, color_2, variant)
-            try:
-                image = cloud_ai.text_to_image(full_prompt, self.model_id, steps=max(4, steps))
-            except cloud_ai.FilteredPrompt:
-                # The hosted safety filter sometimes flags harmless colour words; colour lock restores them.
-                image = cloud_ai.text_to_image(build_prompt(prompt, style, pattern, variant=variant),
-                                               self.model_id, steps=max(4, steps))
+            # The hosted safety filter gives random false positives: the same harmless prompt can be
+            # blocked twice and then pass. Retry, alternating with and without colour words (colour lock
+            # restores the colours), and finally without the sub-pattern words. The design direction is
+            # kept in every attempt so a rating still credits the direction that was really used.
+            with_colours = build_prompt(prompt, style, pattern, color_1, color_2, variant)
+            without_colours = build_prompt(prompt, style, pattern, variant=variant)
+            attempts = [with_colours, without_colours, with_colours, without_colours,
+                        build_prompt(prompt, style, None, variant=variant)]
+            for i, attempt in enumerate(attempts):
+                try:
+                    image = cloud_ai.text_to_image(attempt, self.model_id, steps=max(4, steps))
+                    break
+                except cloud_ai.FilteredPrompt:
+                    if i == len(attempts) - 1:
+                        raise
             image = image.resize((size, size), Image.LANCZOS)
             model_used = f'{self.model_id.split("/")[-1]} (Cloudflare)'
             if seamless:

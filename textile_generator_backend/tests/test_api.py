@@ -494,6 +494,37 @@ def test_cloudflare_false_safety_flag_retries_without_colour_words(monkeypatch):
     assert meta['model_used'].startswith('flux-1-schnell (Cloudflare)')
 
 
+def test_cloudflare_random_safety_flags_are_retried(monkeypatch):
+    """The hosted filter is random: the same harmless prompt can be blocked twice, then pass."""
+    from app.utils import cloud_ai
+    from app.utils.generator import TextileGenerator
+    prompts = []
+    def flaky(prompt, model, steps=4, timeout=90):
+        prompts.append(prompt)
+        if len(prompts) <= 3:
+            raise cloud_ai.FilteredPrompt('Cloudflare AI safety filter: NSFW')
+        return _busy_tile(size=512)
+    monkeypatch.setattr(cloud_ai, 'text_to_image', flaky)
+    gen = TextileGenerator(backend='cloudflare')
+    _, _, meta = gen.generate('concentric dot mandalas', 'bandhani', 'mandala', '#7f1d1d', '#fbbf24',
+                              variant='heritage', exact_colours=True)
+    assert len(prompts) == 4 and meta['model_used'].startswith('flux-1-schnell (Cloudflare)')
+    assert all('heritage' in p or 'museum' in p for p in prompts)  # direction kept, so ratings stay honest
+
+
+def test_cloudflare_always_filtered_falls_back_honestly(monkeypatch):
+    from app.utils import cloud_ai
+    from app.utils.generator import TextileGenerator
+    calls = []
+    def blocked(prompt, model, steps=4, timeout=90):
+        calls.append(prompt)
+        raise cloud_ai.FilteredPrompt('Cloudflare AI safety filter: NSFW')
+    monkeypatch.setattr(cloud_ai, 'text_to_image', blocked)
+    gen = TextileGenerator(backend='cloudflare')
+    _, _, meta = gen.generate('concentric dot mandalas', 'bandhani', 'mandala', '#7f1d1d', '#fbbf24')
+    assert len(calls) == 5 and meta['model_used'] == 'procedural (non-ML fallback)'
+
+
 def test_research_helpers_match_app():
     """research/seamless_utils.py (used on Kaggle) must behave exactly like the app's helpers."""
     import importlib.util
