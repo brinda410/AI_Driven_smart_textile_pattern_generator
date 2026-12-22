@@ -5,11 +5,14 @@
 @tailwind utilities;
 
 :root {
+  color-scheme: light;
   color: #0f172a;
   background-color: #f8fafc;
 }
 
+/* tells the browser to draw its own controls (number arrows, scrollbars, dropdowns) dark too */
 :root.dark {
+  color-scheme: dark;
   color: #e2e8f0;
   background-color: #0f172a;
 }
