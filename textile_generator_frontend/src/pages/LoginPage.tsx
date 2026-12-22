@@ -1,12 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { CheckCircleIcon, EyeIcon, EyeSlashIcon, LockClosedIcon } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
-import { getHealth } from '../services/api';
 import { ThemeToggle } from '../components/ThemeToggle';
-import { useEngine } from '../hooks/useEngine';
+import { useEngine, useHealth } from '../hooks/useEngine';
 
 const RULES: [string, (p: string, u: string) => boolean][] = [
   ['8+ characters', (p) => p.length >= 8],
@@ -33,12 +32,8 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const engine = useEngine();
+  const demoOn = Boolean(useHealth().health?.demo_login);
   const [busy, setBusy] = useState(false);
-  const [demoOn, setDemoOn] = useState(false);
-
-  useEffect(() => {
-    getHealth().then((h) => setDemoOn(!!h.demo_login)).catch(() => undefined);
-  }, []);
 
   if (ready && user) return <Navigate to={from} replace />;
 

@@ -17,6 +17,7 @@ export function useGenerator() {
   useEffect(() => {
     if (pendingId === null) return;
     let active = true;
+    let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
         const s = await getGenerationStatus(pendingId);
@@ -28,16 +29,19 @@ export function useGenerator() {
           else toast.success(notice.text);
         }
         if (s.status === 'failed') toast.error(s.error_message || 'Generation failed');
-        if (s.status !== 'processing') setPendingId(null);
+        if (s.status !== 'processing') {
+          setPendingId(null);
+          return;
+        }
       } catch {
         /* transient network error: keep polling */
       }
+      if (active) timer = setTimeout(poll, 1500); // next poll only after this one answered
     };
-    poll();
-    const timer = setInterval(poll, 1500);
+    timer = setTimeout(poll, 1500);
     return () => {
       active = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [pendingId]);
 

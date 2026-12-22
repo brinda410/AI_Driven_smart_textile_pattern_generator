@@ -59,6 +59,8 @@ export interface GenerationStatus {
   exact_colours?: boolean | null;
   size?: number | null;
   clip_score?: number | null;
+  kind?: 'original' | 'colourway' | 'hd';
+  fallback?: boolean;
 }
 
 export interface User {

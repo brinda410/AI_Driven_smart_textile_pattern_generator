@@ -13,9 +13,12 @@ export function Header() {
     // Re-check regularly, and at once when any request fails to reach the server, so the badge
     // never says "Healthy" while the server is down.
     const check = () => getHealth().then(() => setHealthy(true)).catch(() => setHealthy(false));
+    const tick = () => {
+      if (!document.hidden) check(); // no polling in a background tab
+    };
     const offline = () => setHealthy(false);
     check();
-    const timer = setInterval(check, 20000);
+    const timer = setInterval(tick, 20000);
     window.addEventListener('server:unreachable', offline);
     window.addEventListener('online', check);
     return () => {

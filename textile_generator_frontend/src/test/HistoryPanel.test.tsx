@@ -42,8 +42,8 @@ describe('HistoryPanel', () => {
 
   it('labels an HD version as HD, not as a colourway', async () => {
     api.getHistory.mockResolvedValue([
-      { id: 9, prompt: 'hd one', style: 'paisley', status: 'completed', parent_id: 7, size: 1024 },
-      { id: 10, prompt: 'cw one', style: 'paisley', status: 'completed', parent_id: 7, size: 512 },
+      { id: 9, prompt: 'hd one', style: 'paisley', status: 'completed', parent_id: 7, size: 1024, kind: 'hd' },
+      { id: 10, prompt: 'cw one', style: 'paisley', status: 'completed', parent_id: 7, size: 512, kind: 'colourway' },
     ]);
     render(<HistoryPanel />);
     expect(await screen.findByText(/HD ×2 · completed/)).toBeInTheDocument();

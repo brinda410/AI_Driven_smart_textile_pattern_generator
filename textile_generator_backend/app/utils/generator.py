@@ -19,6 +19,9 @@ from PIL import Image
 
 from app.utils.learning import VARIANTS
 from app.utils.procedural import render_procedural
+from app.utils.textile_tools import hex_to_rgb, lock_palette
+
+PROCEDURAL_LABEL = 'procedural (non-ML fallback)'
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +59,7 @@ def colour_name(hex_colour: Optional[str]) -> Optional[str]:
     """Diffusion models understand colour words, not hex codes."""
     if not hex_colour:
         return None
-    rgb = np.array([int(hex_colour[i:i + 2], 16) for i in (1, 3, 5)])
+    rgb = hex_to_rgb(hex_colour)
     return min(NAMED_COLOURS, key=lambda n: np.sum((np.array(NAMED_COLOURS[n]) - rgb) ** 2))
 
 
@@ -144,46 +147,47 @@ class TextileGenerator:
         start = time.perf_counter()
 
         if self.backend == 'cloudflare':
-            image, model_used = self._cloud(prompt, style, pattern, color_1, color_2, seed, steps, size, seamless,
-                                            variant, exact_colours)
-            meta = {'model_used': model_used, 'device': self.device if 'Cloudflare' in model_used else 'cpu',
-                    'gen_time_ms': int((time.perf_counter() - start) * 1000),
-                    'steps': max(4, steps) if 'Cloudflare' in model_used else 0}
-            return image, seed, meta
-
-        with self._lock:  # one generation at a time; the model is not re-entrant
-            if self.backend == 'diffusion' and not self.loaded:
-                try:
-                    self.load()
-                except Exception as e:  # e.g. first run offline: fall back, and say so
-                    self.load_error = f'{type(e).__name__}: {e}'[:300]
-                    logger.exception('Model load failed, using procedural fallback')
-
-            if self.loaded:
-                image = self._diffuse(prompt, style, pattern, color_1, color_2, seed, steps, size, reference, seamless,
-                                      variant)
-                model_used = self.model_id + (f' + {self.lora}' if self.lora else '')
-                if exact_colours and color_1 and color_2:
-                    from app.utils.textile_tools import lock_palette
-                    image = lock_palette(image, color_1, color_2)
-                    model_used += ' + colour lock'
-            else:
-                ref_uri = None
-                if reference is not None:
-                    import base64, io
-                    buf = io.BytesIO()
-                    reference.save(buf, format='PNG')
-                    ref_uri = 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
-                image = render_procedural(prompt, style, pattern, color_1, color_2, seed, size, ref_uri)
-                model_used = 'procedural (non-ML fallback)'
-
-        meta = {'model_used': model_used, 'device': self.device if self.loaded else 'cpu',
-                'gen_time_ms': int((time.perf_counter() - start) * 1000), 'steps': steps if self.loaded else 0}
+            steps = max(4, steps)
+            image, model_used, ai = self._cloud(prompt, style, pattern, color_1, color_2, seed, steps, size,
+                                                seamless, variant)
+        else:
+            with self._lock:  # one generation at a time; the model is not re-entrant
+                self._ensure_loaded()
+                ai = self.loaded
+                if ai:
+                    image = self._diffuse(prompt, style, pattern, color_1, color_2, seed, steps, size, reference,
+                                          seamless, variant)
+                    model_used = self.model_id + (f' + {self.lora}' if self.lora else '')
+                else:
+                    image = render_procedural(prompt, style, pattern, color_1, color_2, seed, size, reference)
+                    model_used = PROCEDURAL_LABEL
+        if ai:
+            image, model_used = self._colour_lock(image, model_used, exact_colours, color_1, color_2)
+        meta = {'model_used': model_used, 'device': self.device if ai else 'cpu',
+                'gen_time_ms': int((time.perf_counter() - start) * 1000), 'steps': steps if ai else 0,
+                # the AI was meant to run but could not: the customer must be told
+                'fallback': not ai and self.backend != 'procedural'}
         return image, seed, meta
 
-    def _cloud(self, prompt, style, pattern, color_1, color_2, seed, steps, size, seamless, variant, exact_colours):
+    def _ensure_loaded(self):
+        """Load the local model on first use; on failure remember why, and fall back."""
+        if self.backend == 'diffusion' and not self.loaded:
+            try:
+                self.load()
+            except Exception as e:  # e.g. first run offline
+                self.load_error = f'{type(e).__name__}: {e}'[:300]
+                logger.exception('Model load failed, using procedural fallback')
+
+    @staticmethod
+    def _colour_lock(image, model_used, exact_colours, color_1, color_2):
+        if exact_colours and color_1 and color_2:
+            return lock_palette(image, color_1, color_2), model_used + ' + colour lock'
+        return image, model_used
+
+    def _cloud(self, prompt, style, pattern, color_1, color_2, seed, steps, size, seamless, variant):
         """FLUX on Cloudflare's GPUs, then seam repair (the hosted model has no circular padding).
-        The hosted model takes no seed, so a seed cannot reproduce a cloud design exactly."""
+        The hosted model takes no seed, so a seed cannot reproduce a cloud design exactly.
+        Returns (image, model_used, ai): ai is False when it had to fall back to the non-ML renderer."""
         from app.utils import cloud_ai
         try:
             # The hosted safety filter gives random false positives: the same harmless prompt can be
@@ -196,7 +200,7 @@ class TextileGenerator:
                         build_prompt(prompt, style, None, variant=variant)]
             for i, attempt in enumerate(attempts):
                 try:
-                    image = cloud_ai.text_to_image(attempt, self.model_id, steps=max(4, steps))
+                    image = cloud_ai.text_to_image(attempt, self.model_id, steps=steps)
                     break
                 except cloud_ai.FilteredPrompt:
                     if i == len(attempts) - 1:
@@ -211,13 +215,8 @@ class TextileGenerator:
         except Exception as e:  # quota used up, network down, bad token: fall back, and say so
             self.load_error = f'{type(e).__name__}: {e}'[:300]
             logger.warning('Cloud generation failed, using procedural fallback: %s', self.load_error)
-            return render_procedural(prompt, style, pattern, color_1, color_2, seed, size, None), \
-                'procedural (non-ML fallback)'
-        if exact_colours and color_1 and color_2:
-            from app.utils.textile_tools import lock_palette
-            image = lock_palette(image, color_1, color_2)
-            model_used += ' + colour lock'
-        return image, model_used
+            return render_procedural(prompt, style, pattern, color_1, color_2, seed, size), PROCEDURAL_LABEL, False
+        return image, model_used, True
 
     def _diffuse(self, prompt, style, pattern, color_1, color_2, seed, steps, size, reference, seamless, variant=None):
         import torch
@@ -244,12 +243,9 @@ class TextileGenerator:
         from app.utils.textile_tools import wrap_resize
         big = wrap_resize(image, image.width * 2)
         with self._lock:
-            if self.backend == 'diffusion' and not self.loaded:
-                try:
-                    self.load()
-                except Exception as e:
-                    self.load_error = f'{type(e).__name__}: {e}'[:300]
-            if self.backend == 'diffusion' and self.loaded:
+            self._ensure_loaded()
+            ai = self.backend == 'diffusion' and self.loaded
+            if ai:
                 import torch
                 set_seamless(self.txt2img.unet, True)
                 set_seamless(self.txt2img.vae, True)
@@ -259,5 +255,5 @@ class TextileGenerator:
                 model_used = f'{self.model_id} HD x2'
             else:
                 model_used = 'lanczos x2 (no model)'
-        return big, {'model_used': model_used, 'device': self.device if self.loaded else 'cpu',
+        return big, {'model_used': model_used, 'device': self.device if ai else 'cpu', 'ai': ai,
                      'gen_time_ms': int((time.perf_counter() - start) * 1000)}

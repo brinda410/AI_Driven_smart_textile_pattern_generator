@@ -4,6 +4,7 @@ import { TrashIcon } from '@heroicons/react/24/outline';
 import toast from 'react-hot-toast';
 import { deleteGeneration, getHistory } from '../services/api';
 import type { GenerationStatus } from '../types';
+import { kindLabel } from '../utils/designInfo';
 
 interface HistoryPanelProps {
   generationStatus?: GenerationStatus | null;
@@ -27,9 +28,10 @@ export function HistoryPanel({ generationStatus, onSelect }: HistoryPanelProps) 
     fetchHistory();
   }, [fetchHistory]);
 
+  const finishedId = generationStatus?.status === 'completed' ? generationStatus.id : null;
   useEffect(() => {
-    if (generationStatus?.status === 'completed') fetchHistory();
-  }, [generationStatus, fetchHistory]);
+    if (finishedId !== null) fetchHistory();
+  }, [finishedId, fetchHistory]);
 
   const onDelete = async (id: number) => {
     setDeletingId(id);
@@ -73,12 +75,7 @@ export function HistoryPanel({ generationStatus, onSelect }: HistoryPanelProps) 
                 <div className="min-w-0">
                   <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">{item.prompt}</p>
                   <p className="text-xs text-slate-500">
-                    {item.parent_id
-                      ? item.model_used !== 'colourway' && (/x2/i.test(item.model_used ?? '') || (item.size ?? 512) > 512)
-                        ? 'HD ×2'
-                        : 'colourway'
-                      : item.style}{' '}
-                    · {item.status}
+                    {kindLabel(item)} · {item.status}
                     {item.rating === 1 && ' · 👍'}
                     {item.rating === -1 && ' · 👎'}
                     {item.seam_score != null && ` · seam ${item.seam_score.toFixed(2)}`}

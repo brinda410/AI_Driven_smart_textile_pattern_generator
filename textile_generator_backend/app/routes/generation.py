@@ -115,13 +115,26 @@ def generate():
     db.session.add(gen)
     db.session.commit()
 
+    _dispatch(_run, gen, reference)
+    return jsonify({'generation': gen.to_dict()}), 202
+
+
+def _dispatch(job, gen, arg):
+    """Run a job in the background (inline under tests: in-memory SQLite can't be shared with a thread)."""
     app = current_app._get_current_object()
     if app.config.get('SYNC_GENERATION'):
-        _run(app, gen.id, reference)
+        job(app, gen.id, arg)
         db.session.refresh(gen)
     else:
-        Thread(target=_run, args=(app, gen.id, reference), daemon=True).start()
-    return jsonify({'generation': gen.to_dict()}), 202
+        Thread(target=job, args=(app, gen.id, arg), daemon=True).start()
+
+
+def _save_image(folder, image):
+    """Store a result under an unguessable name and measure its seam. Returns (filename, seam score)."""
+    filename = f'{uuid.uuid4().hex}.png'
+    image.save(Path(folder) / filename, format='PNG')
+    score = seam_score(image)
+    return filename, (score if math.isfinite(score) else None)
 
 
 def _run(app, generation_id, reference):
@@ -131,19 +144,17 @@ def _run(app, generation_id, reference):
             image, seed, meta = get_generator().generate(
                 gen.prompt, gen.style, gen.pattern, gen.color_1, gen.color_2, gen.seed, gen.steps,
                 app.config['IMAGE_SIZE'], reference, variant=gen.variant, exact_colours=bool(gen.exact_colours))
-            filename = f'{uuid.uuid4().hex}.png'  # unguessable name
-            image.save(Path(app.config['UPLOAD_FOLDER']) / filename, format='PNG')
-            score = seam_score(image)
-            gen.image_path = filename
+            gen.image_path, gen.seam_score = _save_image(app.config['UPLOAD_FOLDER'], image)
             gen.seed = seed
             gen.status = 'completed'
             gen.model_used = meta['model_used']
             gen.device = meta['device']
             gen.gen_time_ms = meta['gen_time_ms']
             gen.steps = meta['steps']
-            gen.seam_score = score if math.isfinite(score) else None
+            gen.fallback = meta['fallback']
             gen.size = image.width
-            _score_prompt(app, gen, image)
+            if 'procedural' not in gen.model_used:
+                _score_prompt(app, gen, image)
         except Exception:
             logger.exception('Generation %s failed', generation_id)
             gen.status = 'failed'
@@ -153,7 +164,8 @@ def _run(app, generation_id, reference):
 
 
 def _score_prompt(app, gen, image):
-    if app.config.get('CLIP_SCORE') and gen.model_used and 'procedural' not in gen.model_used:
+    """CLIP prompt match, for AI-made images only."""
+    if app.config.get('CLIP_SCORE'):
         gen.clip_score = clip_score(image, f'{gen.prompt}, {gen.style.replace("_", " ")} textile pattern')
 
 
@@ -286,15 +298,10 @@ def colourway(generation_id):
         return jsonify({'error': 'Send 2-8 hex colours'}), 400
     start = time.perf_counter()
     out = textile_tools.recolour(img, colours)
-    filename = f'{uuid.uuid4().hex}.png'
-    out.save(Path(current_app.config['UPLOAD_FOLDER']) / filename, format='PNG')
-    score = seam_score(out)
-    child = Generation(user_id=gen.user_id, prompt=gen.prompt, style=gen.style, pattern=gen.pattern,
-                       color_1=colours[0], color_2=colours[1], seed=gen.seed, steps=gen.steps,
-                       image_path=filename, status='completed', completed_at=utcnow(), model_used='colourway',
-                       device='cpu', gen_time_ms=int((time.perf_counter() - start) * 1000),
-                       seam_score=score if math.isfinite(score) else None, variant=gen.variant, parent_id=gen.id,
-                       size=out.width)
+    filename, score = _save_image(current_app.config['UPLOAD_FOLDER'], out)
+    child = _child_of(gen, color_1=colours[0], color_2=colours[1], image_path=filename, status='completed',
+                      completed_at=utcnow(), model_used='colourway', device='cpu',
+                      gen_time_ms=int((time.perf_counter() - start) * 1000), seam_score=score, size=out.width)
     db.session.add(child)
     db.session.commit()
     return jsonify({'generation': child.to_dict()}), 201
@@ -333,18 +340,18 @@ def make_hd(generation_id):
         return jsonify({'error': 'Not found'}), 404
     if img.width >= 1024:
         return jsonify({'error': 'This design is already HD'}), 409
-    child = Generation(user_id=gen.user_id, prompt=gen.prompt, style=gen.style, pattern=gen.pattern,
-                       color_1=gen.color_1, color_2=gen.color_2, seed=gen.seed, steps=gen.steps,
-                       status='processing', variant=gen.variant, parent_id=gen.id, exact_colours=gen.exact_colours)
+    child = _child_of(gen, color_1=gen.color_1, color_2=gen.color_2, status='processing',
+                      exact_colours=gen.exact_colours)
     db.session.add(child)
     db.session.commit()
-    app = current_app._get_current_object()
-    if app.config.get('SYNC_GENERATION'):
-        _run_hd(app, child.id, img)
-        db.session.refresh(child)
-    else:
-        Thread(target=_run_hd, args=(app, child.id, img), daemon=True).start()
+    _dispatch(_run_hd, child, img)
     return jsonify({'generation': child.to_dict()}), 202
+
+
+def _child_of(gen, **fields):
+    """A new design derived from gen (colourway or HD): same owner, prompt, direction and provenance."""
+    return Generation(user_id=gen.user_id, prompt=gen.prompt, style=gen.style, pattern=gen.pattern, seed=gen.seed,
+                      steps=gen.steps, variant=gen.variant, parent_id=gen.id, fallback=gen.fallback, **fields)
 
 
 def _run_hd(app, child_id, img):
@@ -352,15 +359,13 @@ def _run_hd(app, child_id, img):
         child = db.session.get(Generation, child_id)
         try:
             big, meta = get_generator().upscale(img, child.prompt, child.style, child.pattern, child.seed, child.variant)
-            if child.exact_colours and child.color_1 and child.color_2 and 'no model' not in meta['model_used']:
+            if meta['ai'] and child.exact_colours and child.color_1 and child.color_2:
                 big = textile_tools.lock_palette(big, child.color_1, child.color_2)
-            filename = f'{uuid.uuid4().hex}.png'
-            big.save(Path(app.config['UPLOAD_FOLDER']) / filename, format='PNG')
-            score = seam_score(big)
-            child.image_path, child.status, child.size = filename, 'completed', big.width
+            child.image_path, child.seam_score = _save_image(app.config['UPLOAD_FOLDER'], big)
+            child.status, child.size = 'completed', big.width
             child.model_used, child.device, child.gen_time_ms = meta['model_used'], meta['device'], meta['gen_time_ms']
-            child.seam_score = score if math.isfinite(score) else None
-            _score_prompt(app, child, big)
+            if meta['ai'] and not child.fallback:
+                _score_prompt(app, child, big)
         except Exception:
             logger.exception('HD upscale %s failed', child_id)
             child.status = 'failed'

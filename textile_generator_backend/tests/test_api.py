@@ -474,7 +474,23 @@ def test_cloudflare_failure_falls_back_and_says_so(monkeypatch):
     gen = TextileGenerator(backend='cloudflare')
     img, _, meta = gen.generate('dots', 'bandhani', color_1='#7f1d1d', color_2='#fbbf24')
     assert meta['model_used'] == 'procedural (non-ML fallback)'
+    assert meta['fallback'] is True  # the AI was meant to run: the customer is told
     assert '429' in gen.info()['load_error']
+
+
+def test_lite_renderer_by_design_is_not_reported_as_a_fallback():
+    from app.utils.generator import TextileGenerator
+    _, _, meta = TextileGenerator(backend='procedural').generate('dots', 'bandhani')
+    assert meta['fallback'] is False
+
+
+def test_designs_say_what_kind_they_are(client):
+    g = _make_generation(client)
+    assert g['kind'] == 'original' and g['fallback'] is False
+    cw = client.post(f'/api/generations/{g["id"]}/colourway', json={'colours': ['#172554', '#e0e7ff']},
+                     headers=csrf(client)).get_json()['generation']
+    hd = client.post(f'/api/generations/{g["id"]}/hd', headers=csrf(client)).get_json()['generation']
+    assert cw['kind'] == 'colourway' and hd['kind'] == 'hd'
 
 
 def test_cloudflare_false_safety_flag_retries_without_colour_words(monkeypatch):

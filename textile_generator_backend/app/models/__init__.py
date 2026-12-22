@@ -62,6 +62,15 @@ class Generation(db.Model):
     exact_colours = db.Column(db.Boolean, default=True, nullable=True)
     size = db.Column(db.Integer, nullable=True)  # width in px of the stored image
     clip_score = db.Column(db.Float, nullable=True)  # prompt match, judged by an independent CLIP
+    # True when the AI could not run and the non-ML renderer drew it instead (inherited by HD / colourways)
+    fallback = db.Column(db.Boolean, default=False, nullable=True)
+
+    @property
+    def kind(self) -> str:
+        """original | colourway | hd. Known from the moment the row exists, even while it is processing."""
+        if self.parent_id is None:
+            return 'original'
+        return 'colourway' if self.model_used == 'colourway' else 'hd'
 
     def to_dict(self):
         return {
@@ -88,6 +97,8 @@ class Generation(db.Model):
             'exact_colours': self.exact_colours,
             'size': self.size,
             'clip_score': self.clip_score,
+            'kind': self.kind,
+            'fallback': bool(self.fallback),
         }
 
 

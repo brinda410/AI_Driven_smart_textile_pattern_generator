@@ -11,7 +11,8 @@ import {
 import toast from 'react-hot-toast';
 import type { GenerationStatus } from '../../types';
 import type { MockupType } from './Fabric3D';
-import { isCloudDesign, seedRecreates } from '../../utils/designInfo';
+import { seedInfo, seedRecreates } from '../../utils/designInfo';
+import { saveFile } from '../../utils/download';
 
 // three.js is only downloaded when the 3D view is opened
 const Fabric3D = lazy(() => import('./Fabric3D'));
@@ -22,7 +23,14 @@ interface Props {
   loading: boolean;
 }
 
-type ViewMode = 'single' | 'grid2x2' | 'grid3x3' | 'seam' | 'fabric3d';
+const VIEW_MODES = [
+  { id: 'single', label: '1×1 Tile', title: undefined },
+  { id: 'grid2x2', label: '2×2 Repeat', title: undefined },
+  { id: 'grid3x3', label: '3×3 Seamless', title: undefined },
+  { id: 'seam', label: 'Seam check', title: "Offset the tile by half so its edges meet in the centre, like a designer's offset check" },
+  { id: 'fabric3d', label: '3D View', title: undefined },
+] as const;
+type ViewMode = (typeof VIEW_MODES)[number]['id'];
 
 export function Preview({ previewUrl, status, loading }: Props) {
   const engine = useEngine();
@@ -57,12 +65,9 @@ export function Preview({ previewUrl, status, loading }: Props) {
     canvas.height = img.naturalHeight;
     const ctx = canvas.getContext('2d')!;
     ctx.drawImage(img, 0, 0);
-    const a = document.createElement('a');
-    a.href = canvas.toDataURL(format === 'png' ? 'image/png' : 'image/jpeg', 0.92);
-    // A cloud design's seed cannot reproduce it, so it does not go in the name.
+    // The seed goes in the name only when it really recreates the design.
     const tag = seedRecreates(status) ? `seed_${status?.seed ?? 'sample'}` : `design_${status?.id}`;
-    a.download = `smart_textile_${status?.style || 'pattern'}_${tag}.${format}`;
-    a.click();
+    saveFile(canvas.toDataURL(format === 'png' ? 'image/png' : 'image/jpeg', 0.92), `smart_textile_${status?.style || 'pattern'}_${tag}.${format}`);
     toast.success(`Downloaded as ${format.toUpperCase()}`);
   };
 
@@ -85,15 +90,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
       colours: { primary: status.color_1, secondary: status.color_2 },
       exported_at: new Date().toISOString(),
     };
-    const blob = new Blob([JSON.stringify(cadSpecs, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `textile_cad_spec_${status?.style || 'pattern'}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    saveFile(new Blob([JSON.stringify(cadSpecs, null, 2)], { type: 'application/json' }), `textile_cad_spec_${status?.style || 'pattern'}.json`);
     toast.success('CAD technical package exported');
   };
 
@@ -119,62 +116,29 @@ export function Preview({ previewUrl, status, loading }: Props) {
       {/* View Mode Switcher Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100/80 dark:bg-slate-800/80 p-1.5 rounded-2xl">
         <div className="flex flex-wrap items-center gap-1 min-w-0">
-          <button
-            type="button"
-            onClick={() => setViewMode('single')}
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-              viewMode === 'single'
-                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-            }`}
-          >
-            1&times;1 Tile
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('grid2x2')}
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-              viewMode === 'grid2x2'
-                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-            }`}
-          >
-            2&times;2 Repeat
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('grid3x3')}
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-              viewMode === 'grid3x3'
-                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-            }`}
-          >
-            3&times;3 Seamless
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('seam')}
-            title="Offset the tile by half so its edges meet in the centre, like a designer's offset check"
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-              viewMode === 'seam'
-                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-            }`}
-          >
-            Seam check
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('fabric3d')}
-            className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1 ${
-              viewMode === 'fabric3d'
-                ? 'bg-primary-500 text-white shadow-sm'
-                : 'text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-slate-700'
-            }`}
-          >
-            <CubeIcon className="h-3.5 w-3.5" /> 3D View
-          </button>
+          {VIEW_MODES.map((m) => {
+            const on = viewMode === m.id;
+            const look =
+              m.id === 'fabric3d'
+                ? on
+                  ? 'bg-primary-500 text-white shadow-sm'
+                  : 'text-primary-600 dark:text-primary-400 hover:bg-primary-50 dark:hover:bg-slate-700'
+                : on
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900';
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setViewMode(m.id)}
+                title={m.title}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-1 ${look}`}
+              >
+                {m.id === 'fabric3d' && <CubeIcon className="h-3.5 w-3.5" />}
+                {m.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -198,33 +162,16 @@ export function Preview({ previewUrl, status, loading }: Props) {
             </motion.div>
           )}
 
-          {/* MODE 2: 2x2 Seamless Repeat Grid */}
-          {viewMode === 'grid2x2' && (
+          {/* MODES 2-3: 2x2 and 3x3 repeat grids */}
+          {(viewMode === 'grid2x2' || viewMode === 'grid3x3') && (
             <motion.div
-              key="grid2x2"
+              key={viewMode}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="w-full h-full grid grid-cols-2 grid-rows-2"
+              className={`w-full h-full grid ${viewMode === 'grid2x2' ? 'grid-cols-2 grid-rows-2' : 'grid-cols-3 grid-rows-3'}`}
             >
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="w-full h-full overflow-hidden">
-                  <img src={currentImg} alt="Repeat Tile" className="w-full h-full object-cover" />
-                </div>
-              ))}
-            </motion.div>
-          )}
-
-          {/* MODE 3: 3x3 Seamless Repeat Grid */}
-          {viewMode === 'grid3x3' && (
-            <motion.div
-              key="grid3x3"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="w-full h-full grid grid-cols-3 grid-rows-3"
-            >
-              {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+              {Array.from({ length: viewMode === 'grid2x2' ? 4 : 9 }, (_, i) => (
                 <div key={i} className="w-full h-full overflow-hidden">
                   <img src={currentImg} alt="Repeat Tile" className="w-full h-full object-cover" />
                 </div>
@@ -326,21 +273,9 @@ export function Preview({ previewUrl, status, loading }: Props) {
             <span className="text-slate-400 block text-[10px]">Model</span>
             <span className="font-mono font-semibold text-slate-700 dark:text-slate-300 break-all">{isResult ? status?.model_used : '—'}</span>
           </div>
-          <div
-            title={
-              !isResult
-                ? undefined
-                : seedRecreates(status)
-                  ? 'The same prompt, settings and seed recreate this design exactly.'
-                  : isCloudDesign(status)
-                    ? 'FLUX on Cloudflare takes no seed, so this design cannot be recreated from a number.'
-                    : 'Made from another design (HD or colourway), so no seed can recreate it.'
-            }
-          >
+          <div title={isResult ? seedInfo(status).title : undefined}>
             <span className="text-slate-400 block text-[10px]">Seed</span>
-            <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-              {!isResult ? '—' : seedRecreates(status) ? status?.seed : isCloudDesign(status) ? 'n/a (cloud)' : 'n/a (derived)'}
-            </span>
+            <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">{isResult ? seedInfo(status).value : '—'}</span>
           </div>
           <div title="Prompt match judged by an independent CLIP ViT-B/32 model. ~30+ is a good match.">
             <span className="text-slate-400 block text-[10px]">CLIP prompt match</span>

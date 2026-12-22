@@ -1,21 +1,21 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { getHealth, getStats } from '../services/api';
-import type { ApiHealth, ModelStats } from '../types';
+import { getStats } from '../services/api';
+import { useHealth } from '../hooks/useEngine';
+import type { ModelStats } from '../types';
+import { runningModelStats } from '../utils/designInfo';
 
 export function HealthCard() {
-  const [health, setHealth] = useState<ApiHealth | null>(null);
+  const { health, failed: error } = useHealth();
   const [stats, setStats] = useState<ModelStats[]>([]);
-  const [error, setError] = useState(false);
 
   useEffect(() => {
-    getHealth().then(setHealth).catch(() => setError(true));
     getStats().then(setStats).catch(() => undefined);
   }, []);
 
   const diffusion = health?.backend === 'diffusion';
   const cloud = health?.backend === 'cloudflare';
-  const model = stats.find((s) => s.model !== 'procedural (non-ML fallback)') ?? stats[0];
+  const model = runningModelStats(stats, health?.model_id ?? null);
   const chip = 'px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-800';
 
   return (

@@ -5,9 +5,7 @@ wrap-around drawing so the tile repeats seamlessly. It is used only when the
 diffusion model is unavailable and every result made this way is labelled
 `procedural` in the database and the UI.
 """
-import base64
 import hashlib
-import io
 import logging
 import random
 from typing import Optional
@@ -20,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 def render_procedural(prompt: str, style: str, pattern: Optional[str], color_1: Optional[str],
                       color_2: Optional[str], seed_val: int, image_size: int,
-                      reference_image: Optional[str] = None) -> Image.Image:
+                      reference_image: Optional[Image.Image] = None) -> Image.Image:
 
     # Mix prompt hash with seed to ensure unique prompts produce unique patterns
     prompt_hash = int(hashlib.md5(prompt.encode('utf-8')).hexdigest(), 16) % (2**31 - 1)
@@ -31,23 +29,16 @@ def render_procedural(prompt: str, style: str, pattern: Optional[str], color_1: 
     # Extract colors if reference image provided
     extracted_c1 = None
     extracted_c2 = None
-    if reference_image:
+    if reference_image is not None:
         try:
-            ref_bytes = None
-            if reference_image.startswith('data:image'):
-                # data URI
-                header, encoded = reference_image.split(',', 1)
-                ref_bytes = base64.b64decode(encoded)
-            if ref_bytes:
-                ref_img = Image.open(io.BytesIO(ref_bytes)).convert("RGB").resize((64, 64))
-                ref_arr = np.array(ref_img).reshape(-1, 3)
-                # Get dominant 2 colors using simple clustering/quantization
-                quantized = ref_img.quantize(colors=4).convert("RGB")
-                dom_colors = quantized.getcolors(maxcolors=100)
-                if dom_colors and len(dom_colors) >= 2:
-                    dom_sorted = sorted(dom_colors, key=lambda x: x[0], reverse=True)
-                    extracted_c1 = dom_sorted[0][1]
-                    extracted_c2 = dom_sorted[1][1] if len(dom_sorted) > 1 else dom_sorted[0][1]
+            ref_img = reference_image.convert("RGB").resize((64, 64))
+            # Get dominant 2 colors using simple clustering/quantization
+            quantized = ref_img.quantize(colors=4).convert("RGB")
+            dom_colors = quantized.getcolors(maxcolors=100)
+            if dom_colors and len(dom_colors) >= 2:
+                dom_sorted = sorted(dom_colors, key=lambda x: x[0], reverse=True)
+                extracted_c1 = dom_sorted[0][1]
+                extracted_c2 = dom_sorted[1][1] if len(dom_sorted) > 1 else dom_sorted[0][1]
         except Exception as ref_err:
             logger.warning(f"Failed to extract color from reference image: {ref_err}")
 

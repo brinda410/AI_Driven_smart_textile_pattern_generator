@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
   AcademicCapIcon,
@@ -11,6 +11,7 @@ import {
 import { exportUrl, getLearning, getPalette, makeColourway, makeHd, rateGeneration } from '../../services/api';
 import { errorMessage } from '../../services/errors';
 import { useEngine } from '../../hooks/useEngine';
+import { saveFile } from '../../utils/download';
 import { PALETTES } from '../../data/presets';
 import type { GenerationStatus, LearningStyle, PaletteColour, RepeatLayout } from '../../types';
 
@@ -42,26 +43,27 @@ export function ProductionTools({ generation, onShow, onTrack }: Props) {
   const [dpi, setDpi] = useState(150);
 
   const id = generation.id;
+  const style = generation.style;
+  const loadLearning = useCallback(async () => (await getLearning()).find((s) => s.style === style) ?? null, [style]);
   useEffect(() => {
     let active = true;
     setColours(null);
     getPalette(id)
       .then((p) => active && (setColours(p.colours), setScreens(p.screens)))
       .catch(() => active && setColours([]));
-    getLearning()
-      .then((l) => active && setLearning(l.find((s) => s.style === generation.style) ?? null))
+    loadLearning()
+      .then((l) => active && setLearning(l))
       .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [id, generation.style]);
+  }, [id, loadLearning]);
 
   const rate = async (value: 1 | -1) => {
     const next = generation.rating === value ? 0 : value;
     try {
       onShow(await rateGeneration(id, next));
-      const l = await getLearning();
-      setLearning(l.find((s) => s.style === generation.style) ?? null);
+      setLearning(await loadLearning());
       if (next) toast.success('Thanks — the studio learns from this');
     } catch {
       toast.error('Could not save rating');
@@ -105,14 +107,7 @@ export function ProductionTools({ generation, onShow, onTrack }: Props) {
         toast.error(errorMessage(res.status, body.error, true));
         return;
       }
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `textile-${id}-${layout}-${widthCm}cm-${dpi}dpi.png`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      saveFile(await res.blob(), `textile-${id}-${layout}-${widthCm}cm-${dpi}dpi.png`);
       toast.success('Print file downloaded');
     } catch {
       toast.error(errorMessage(undefined, undefined, false));

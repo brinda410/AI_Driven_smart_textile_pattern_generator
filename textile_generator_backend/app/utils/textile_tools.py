@@ -49,7 +49,7 @@ def _hex(rgb) -> str:
     return '#{:02x}{:02x}{:02x}'.format(*(int(round(v)) for v in np.clip(rgb, 0, 255)))
 
 
-def _rgb(hex_colour: str) -> np.ndarray:
+def hex_to_rgb(hex_colour: str) -> np.ndarray:
     return np.array([int(hex_colour[i:i + 2], 16) for i in (1, 3, 5)], dtype=np.float32)
 
 
@@ -83,13 +83,14 @@ def recolour(image: Image.Image, palette: list[str]) -> Image.Image:
     """Colourway: cluster the design into len(palette) inks, then map inks to the new colours
     in order of lightness (dark ink -> darkest new colour). Each pixel keeps its offset from
     its ink's centre, so shading and texture inside a motif survive the recolour."""
-    rgb = np.asarray(image.convert('RGB'), dtype=np.float32)
+    image = image.convert('RGB')
+    rgb = np.asarray(image, dtype=np.float32)
     h, w_, _ = rgb.shape
     k = len(palette)
-    sample = np.asarray(image.convert('RGB').resize((96, 96), Image.Resampling.BILINEAR), dtype=np.float32).reshape(-1, 3)
+    sample = np.asarray(image.resize((96, 96), Image.Resampling.BILINEAR), dtype=np.float32).reshape(-1, 3)
     centres, _ = _kmeans(sample, k)
     src_order = sorted(range(len(centres)), key=lambda i: _luma(centres[i]))
-    targets = sorted((_rgb(c) for c in palette), key=_luma)
+    targets = sorted((hex_to_rgb(c) for c in palette), key=_luma)
     mapping = np.zeros_like(centres)
     for rank, i in enumerate(src_order):
         mapping[i] = targets[min(rank, len(targets) - 1)]
@@ -145,7 +146,7 @@ def print_file(tile: Image.Image, layout: str, width_cm: float, dpi: int) -> Ima
 def lock_palette(image: Image.Image, ground: str, motif: str) -> Image.Image:
     """Exact-colour lock: re-ink the design with the user's two colours plus a deeper outline
     shade of the darker one, so the printed colours are the ones the buyer asked for."""
-    a, b = _rgb(ground), _rgb(motif)
+    a, b = hex_to_rgb(ground), hex_to_rgb(motif)
     dark, light = (a, b) if _luma(a) <= _luma(b) else (b, a)
     # A two-ink design gets two inks; a richer one also gets a deep outline shade of the darker colour
     inks = sum(1 for c in extract_palette(image, 6) if c['coverage'] >= 0.05)
@@ -167,6 +168,6 @@ def colour_error(image: Image.Image, requested: list[str]) -> float:
     """Mean CIE76 Delta-E between each requested colour and the closest major ink (>=5% coverage)
     in the image. Below ~10 reads as the same colour family; below ~2.3 is a just-noticeable difference."""
     inks = [c for c in extract_palette(image, 6) if c['coverage'] >= 0.05]
-    ink_lab = _lab(np.array([_rgb(c['hex']) for c in inks]))
-    req_lab = _lab(np.array([_rgb(h) for h in requested]))
+    ink_lab = _lab(np.array([hex_to_rgb(c['hex']) for c in inks]))
+    req_lab = _lab(np.array([hex_to_rgb(h) for h in requested]))
     return float(np.mean([np.min(np.linalg.norm(ink_lab - r, axis=1)) for r in req_lab]))
