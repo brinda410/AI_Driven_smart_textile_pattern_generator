@@ -9,6 +9,7 @@ const api = vi.hoisted(() => ({
   rateGeneration: vi.fn(),
   makeColourway: vi.fn(),
   makeHd: vi.fn(),
+  getHealth: vi.fn(() => Promise.resolve({ status: 'healthy', backend: 'cloudflare' })),
   exportUrl: (id: number, layout: string, w: number, dpi: number) => `/api/generations/${id}/export?layout=${layout}&width_cm=${w}&dpi=${dpi}`,
 }));
 vi.mock('../services/api', () => api);
@@ -73,6 +74,32 @@ describe('ProductionTools', () => {
     api.makeHd.mockResolvedValue({ ...gen, id: 9, status: 'processing' });
     fireEvent.click(screen.getByRole('button', { name: 'Make HD ×2' }));
     await waitFor(() => expect(onTrack).toHaveBeenCalled());
+  });
+
+  it('in FLUX mode the HD message does not promise a 3-minute AI pass', async () => {
+    setup();
+    api.makeHd.mockResolvedValue({ ...gen, id: 9, status: 'processing' });
+    const toast = (await import('react-hot-toast')).default as unknown as ReturnType<typeof vi.fn>;
+    toast.mockClear();
+    await new Promise((r) => setTimeout(r, 0)); // let the engine lookup resolve
+    fireEvent.click(screen.getByRole('button', { name: 'Make HD ×2' }));
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    expect(String(toast.mock.calls[0][0])).not.toMatch(/3 minutes/);
+    expect(String(toast.mock.calls[0][0])).toMatch(/enlarg/i);
+  });
+
+  it('a refused export shows the reason and keeps the customer in the app', async () => {
+    setup();
+    const toast = (await import('react-hot-toast')).default as unknown as { error: ReturnType<typeof vi.fn> };
+    toast.error.mockClear();
+    const fetchMock = vi.fn(() => Promise.resolve(new Response(JSON.stringify({ error: '10 per 1 minute' }), { status: 429, headers: { 'Content-Type': 'application/json' } })));
+    vi.stubGlobal('fetch', fetchMock);
+    const link = screen.getByText(/Download 2953×2953px/).closest('a')!;
+    const notPrevented = fireEvent.click(link);
+    expect(notPrevented).toBe(false); // the browser does not navigate to the raw JSON
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(String(toast.error.mock.calls[0][0])).toMatch(/too many requests/i);
+    vi.unstubAllGlobals();
   });
 
   it('an HD design needs no enlargement and shows an HD badge', async () => {

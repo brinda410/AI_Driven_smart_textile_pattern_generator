@@ -10,6 +10,7 @@ import type {
   StyleOption,
   User,
 } from '../types';
+import { errorMessage } from './errors';
 
 // Same-origin API. The session is an httpOnly cookie the browser sends itself; axios copies
 // the CSRF cookie into the X-CSRF-TOKEN header on every mutating request.
@@ -28,8 +29,8 @@ api.interceptors.response.use(
     if (status === 401 && !error.config?.url?.endsWith('/api/me')) {
       window.dispatchEvent(new Event('auth:expired'));
     }
-    const message = error.response?.data?.error || (status === 429 ? 'Too many requests, slow down' : 'Network error');
-    return Promise.reject(new Error(message));
+    if (!error.response) window.dispatchEvent(new Event('server:unreachable'));
+    return Promise.reject(new Error(errorMessage(status, error.response?.data?.error, Boolean(error.response))));
   },
 );
 

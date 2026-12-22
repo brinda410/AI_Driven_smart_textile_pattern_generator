@@ -9,6 +9,8 @@ import {
   SwatchIcon,
 } from '@heroicons/react/24/outline';
 import { exportUrl, getLearning, getPalette, makeColourway, makeHd, rateGeneration } from '../../services/api';
+import { errorMessage } from '../../services/errors';
+import { useEngine } from '../../hooks/useEngine';
 import { PALETTES } from '../../data/presets';
 import type { GenerationStatus, LearningStyle, PaletteColour, RepeatLayout } from '../../types';
 
@@ -34,6 +36,7 @@ export function ProductionTools({ generation, onShow, onTrack }: Props) {
   const [screens, setScreens] = useState(0);
   const [learning, setLearning] = useState<LearningStyle | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const engine = useEngine();
   const [layout, setLayout] = useState<RepeatLayout>('half_drop');
   const [widthCm, setWidthCm] = useState(50);
   const [dpi, setDpi] = useState(150);
@@ -81,9 +84,38 @@ export function ProductionTools({ generation, onShow, onTrack }: Props) {
     setBusy('hd');
     try {
       onTrack(await makeHd(id));
-      toast('Making the HD version: about 3 minutes on a laptop CPU, seconds on a GPU');
+      toast(engine.hdNote);
     } catch {
       toast.error('HD upscale failed');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // Fetch the print file instead of following the link, so a refusal (rate limit, size) shows as a
+  // message here rather than sending the customer to a raw JSON page.
+  const downloadExport = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    if (px > MAX_PX || busy === 'export') return;
+    setBusy('export');
+    try {
+      const res = await fetch(exportUrl(id, layout, widthCm, dpi), { credentials: 'include' });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        toast.error(errorMessage(res.status, body.error, true));
+        return;
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `textile-${id}-${layout}-${widthCm}cm-${dpi}dpi.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      toast.success('Print file downloaded');
+    } catch {
+      toast.error(errorMessage(undefined, undefined, false));
     } finally {
       setBusy(null);
     }
@@ -279,12 +311,14 @@ export function ProductionTools({ generation, onShow, onTrack }: Props) {
           </label>
           <a
             href={px <= MAX_PX ? exportUrl(id, layout, widthCm, dpi) : undefined}
+            onClick={downloadExport}
             aria-disabled={px > MAX_PX}
+            aria-busy={busy === 'export'}
             className={`ml-auto flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white ${
               px <= MAX_PX ? 'bg-slate-900 dark:bg-primary-600 hover:opacity-90' : 'bg-slate-400 cursor-not-allowed'
             }`}
           >
-            <ArrowDownTrayIcon className="h-4 w-4" /> Download {px}×{px}px
+            <ArrowDownTrayIcon className="h-4 w-4" /> {busy === 'export' ? 'Preparing…' : `Download ${px}×${px}px`}
           </a>
         </div>
         <p className="text-[11px] text-slate-500">

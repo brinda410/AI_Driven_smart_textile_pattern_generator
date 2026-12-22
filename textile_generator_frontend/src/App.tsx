@@ -87,7 +87,7 @@ function Studio() {
         <section className="py-8">
           <div className="w-full px-4 space-y-6">
             <HealthCard />
-            <div className="grid lg:grid-cols-2 gap-8 items-start">
+            <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-2 gap-8 items-start">
               <ControlPanel
                 prompt={prompt}
                 style={style}

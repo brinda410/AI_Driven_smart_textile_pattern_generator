@@ -73,7 +73,12 @@ export function HistoryPanel({ generationStatus, onSelect }: HistoryPanelProps) 
                 <div className="min-w-0">
                   <p className="font-semibold text-slate-900 dark:text-slate-100 truncate">{item.prompt}</p>
                   <p className="text-xs text-slate-500">
-                    {item.parent_id ? 'colourway' : item.style} · {item.status}
+                    {item.parent_id
+                      ? item.model_used !== 'colourway' && (/x2/i.test(item.model_used ?? '') || (item.size ?? 512) > 512)
+                        ? 'HD ×2'
+                        : 'colourway'
+                      : item.style}{' '}
+                    · {item.status}
                     {item.rating === 1 && ' · 👍'}
                     {item.rating === -1 && ' · 👎'}
                     {item.seam_score != null && ` · seam ${item.seam_score.toFixed(2)}`}

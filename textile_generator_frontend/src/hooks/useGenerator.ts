@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { getGenerationStatus, getStyles, startGeneration } from '../services/api';
 import type { GenerationRequest, GenerationStatus, StyleOption } from '../types';
+import { completionNotice } from '../utils/designInfo';
 
 export function useGenerator() {
   const [styles, setStyles] = useState<StyleOption[]>([]);
@@ -21,7 +22,11 @@ export function useGenerator() {
         const s = await getGenerationStatus(pendingId);
         if (!active) return;
         setStatus(s);
-        if (s.status === 'completed') toast.success('Pattern ready');
+        if (s.status === 'completed') {
+          const notice = completionNotice(s);
+          if (notice.kind === 'warning') toast(notice.text, { icon: '⚠️', duration: 8000 });
+          else toast.success(notice.text);
+        }
         if (s.status === 'failed') toast.error(s.error_message || 'Generation failed');
         if (s.status !== 'processing') setPendingId(null);
       } catch {

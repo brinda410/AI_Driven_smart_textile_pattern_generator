@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { getHealth } from '../services/api';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { useEngine } from '../hooks/useEngine';
 
 const RULES: [string, (p: string, u: string) => boolean][] = [
   ['8+ characters', (p) => p.length >= 8],
@@ -31,6 +32,7 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
+  const engine = useEngine();
   const [busy, setBusy] = useState(false);
   const [demoOn, setDemoOn] = useState(false);
 
@@ -96,8 +98,7 @@ export function LoginPage() {
             <span className="bg-gradient-to-r from-primary-200 via-pink-200 to-violet-200 bg-clip-text text-transparent">generated in seconds.</span>
           </h1>
           <p className="text-sm text-slate-200 leading-relaxed">
-            Bandhani, Batik, Ikat, Block Print and Paisley, rendered by a diffusion model that runs on your own machine,
-            with a measured seam score on every tile.
+            Bandhani, Batik, Ikat, Block Print and Paisley, {engine.loginLine}, with a measured seam score on every tile.
           </p>
         </div>
         <p className="relative text-xs text-slate-300">Your patterns are private to your account.</p>
@@ -165,6 +166,7 @@ export function LoginPage() {
                 <div className="relative">
                   <input
                     className={`${inputClass} pr-10`}
+                    aria-label="Password"
                     type={showPw ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}

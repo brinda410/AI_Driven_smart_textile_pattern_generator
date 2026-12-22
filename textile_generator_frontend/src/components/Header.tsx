@@ -10,7 +10,19 @@ export function Header() {
   const { user, logout } = useAuth();
   const [healthy, setHealthy] = useState<boolean | null>(null);
   useEffect(() => {
-    getHealth().then(() => setHealthy(true)).catch(() => setHealthy(false));
+    // Re-check regularly, and at once when any request fails to reach the server, so the badge
+    // never says "Healthy" while the server is down.
+    const check = () => getHealth().then(() => setHealthy(true)).catch(() => setHealthy(false));
+    const offline = () => setHealthy(false);
+    check();
+    const timer = setInterval(check, 20000);
+    window.addEventListener('server:unreachable', offline);
+    window.addEventListener('online', check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('server:unreachable', offline);
+      window.removeEventListener('online', check);
+    };
   }, []);
   return (
     <Disclosure as="header" className="fixed top-0 inset-x-0 z-50">

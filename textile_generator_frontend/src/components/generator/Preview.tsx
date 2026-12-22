@@ -11,6 +11,7 @@ import {
 import toast from 'react-hot-toast';
 import type { GenerationStatus } from '../../types';
 import type { MockupType } from './Fabric3D';
+import { isCloudDesign, seedRecreates } from '../../utils/designInfo';
 
 // three.js is only downloaded when the 3D view is opened
 const Fabric3D = lazy(() => import('./Fabric3D'));
@@ -28,7 +29,13 @@ export function Preview({ previewUrl, status, loading }: Props) {
   const [viewMode, setViewMode] = useState<ViewMode>('single');
   const [mockupType, setMockupType] = useState<MockupType>('drape');
 
+  // An HD job is made from an existing design, not by the AI generator, so it gets its own wording.
+  const derivedJob = loading && status?.status === 'processing' && Boolean(status.parent_id);
+  const working = derivedJob ? 'Making the HD version...' : engine.working;
+  const workingDetail = derivedJob ? 'Enlarging your design ×2' : engine.detail;
+
   const stateLabel = (() => {
+    if (derivedJob) return 'Making HD...';
     if (loading) return `Generating with ${engine.name}...`;
     if (status?.status === 'completed') return 'Completed';
     if (status?.status === 'failed') return 'Failed';
@@ -52,7 +59,9 @@ export function Preview({ previewUrl, status, loading }: Props) {
     ctx.drawImage(img, 0, 0);
     const a = document.createElement('a');
     a.href = canvas.toDataURL(format === 'png' ? 'image/png' : 'image/jpeg', 0.92);
-    a.download = `smart_textile_${status?.style || 'pattern'}_seed_${status?.seed ?? 'sample'}.${format}`;
+    // A cloud design's seed cannot reproduce it, so it does not go in the name.
+    const tag = seedRecreates(status) ? `seed_${status?.seed ?? 'sample'}` : `design_${status?.id}`;
+    a.download = `smart_textile_${status?.style || 'pattern'}_${tag}.${format}`;
     a.click();
     toast.success(`Downloaded as ${format.toUpperCase()}`);
   };
@@ -64,7 +73,8 @@ export function Preview({ previewUrl, status, loading }: Props) {
       prompt: status.prompt,
       style: status.style,
       pattern: status.pattern ?? null,
-      seed: status.seed,
+      seed: seedRecreates(status) ? status.seed : null,
+      reproducible_from_seed: seedRecreates(status),
       steps: status.steps,
       model: status.model_used,
       device: status.device,
@@ -108,7 +118,7 @@ export function Preview({ previewUrl, status, loading }: Props) {
 
       {/* View Mode Switcher Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-100/80 dark:bg-slate-800/80 p-1.5 rounded-2xl">
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1 min-w-0">
           <button
             type="button"
             onClick={() => setViewMode('single')}
@@ -292,8 +302,8 @@ export function Preview({ previewUrl, status, loading }: Props) {
           <div className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm grid place-items-center text-white z-20">
             <div className="text-center space-y-3">
               <div className="h-10 w-10 border-3 border-primary-400/30 border-t-primary-400 rounded-full animate-spin mx-auto" />
-              <p className="text-sm font-bold animate-pulse">{engine.working}</p>
-              <p className="text-xs text-slate-400">{engine.detail}</p>
+              <p className="text-sm font-bold animate-pulse">{working}</p>
+              <p className="text-xs text-slate-400">{workingDetail}</p>
             </div>
           </div>
         )}
@@ -316,10 +326,20 @@ export function Preview({ previewUrl, status, loading }: Props) {
             <span className="text-slate-400 block text-[10px]">Model</span>
             <span className="font-mono font-semibold text-slate-700 dark:text-slate-300 break-all">{isResult ? status?.model_used : '—'}</span>
           </div>
-          <div>
+          <div
+            title={
+              !isResult
+                ? undefined
+                : seedRecreates(status)
+                  ? 'The same prompt, settings and seed recreate this design exactly.'
+                  : isCloudDesign(status)
+                    ? 'FLUX on Cloudflare takes no seed, so this design cannot be recreated from a number.'
+                    : 'Made from another design (HD or colourway), so no seed can recreate it.'
+            }
+          >
             <span className="text-slate-400 block text-[10px]">Seed</span>
             <span className="font-mono font-semibold text-slate-700 dark:text-slate-300">
-              {isResult ? status?.seed : '—'}
+              {!isResult ? '—' : seedRecreates(status) ? status?.seed : isCloudDesign(status) ? 'n/a (cloud)' : 'n/a (derived)'}
             </span>
           </div>
           <div title="Prompt match judged by an independent CLIP ViT-B/32 model. ~30+ is a good match.">

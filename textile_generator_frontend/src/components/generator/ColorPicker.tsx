@@ -1,4 +1,33 @@
+import { useEffect, useState } from 'react';
 import { PALETTES } from '../../data/presets';
+
+const HEX = /^#?([0-9a-f]{6})$/i;
+
+/** A hex box customers can type or paste into (#3B0764, 3b0764 ...). Only a complete, valid code is applied. */
+function HexInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  const valid = HEX.test(text.trim());
+  return (
+    <input
+      type="text"
+      value={text}
+      spellCheck={false}
+      maxLength={7}
+      aria-label={`${label} hex code`}
+      aria-invalid={!valid}
+      onChange={(e) => {
+        setText(e.target.value);
+        const m = e.target.value.trim().match(HEX);
+        if (m) onChange(`#${m[1].toLowerCase()}`);
+      }}
+      onBlur={() => setText(value)}
+      className={`w-[5.5rem] bg-transparent text-xs font-mono font-semibold uppercase text-slate-800 dark:text-slate-200 rounded-md px-1 py-0.5 border ${
+        valid ? 'border-transparent hover:border-slate-300 focus:border-primary-400' : 'border-rose-400'
+      } focus:outline-none`}
+    />
+  );
+}
 
 interface Props {
   primary: string;
@@ -17,9 +46,9 @@ export function ColorPicker({ primary, secondary, onPrimaryChange, onSecondaryCh
         aria-label={`${label} colour`}
         className="h-9 w-9 rounded-xl border-0 cursor-pointer bg-transparent p-0"
       />
-      <div className="truncate">
+      <div className="min-w-0">
         <span className="text-[10px] uppercase font-bold text-slate-400 block leading-tight">{label}</span>
-        <span className="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200">{value}</span>
+        <HexInput label={label} value={value} onChange={onChange} />
       </div>
     </div>
   );
